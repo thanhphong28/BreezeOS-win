@@ -1,45 +1,39 @@
-use nacre_core::notch::mascot::{routine, Mood};
+use nacre_core::notch::mascot::{
+    render_eve_crescent, render_eve_oval, routine, Mood, EYE_GAP_HALF_DP,
+};
+use nacre_ui::gfx::Gfx;
 use windows::Foundation::TimeSpan;
 use windows::UI::Color;
 use windows::UI::Composition::{
-    CompositionEasingFunction, CompositionObject, CompositionRoundedRectangleGeometry, Compositor,
-    ContainerVisual, ShapeVisual, SpriteVisual,
+    CompositionDrawingSurface, CompositionEasingFunction, CompositionObject, CompositionStretch,
+    Compositor, ContainerVisual, SpriteVisual,
 };
 use windows_core::{Interface, Result, HSTRING};
 use windows_numerics::{Vector2, Vector3};
 
-const EYE_GAP_HALF_DP: f32 = 11.0;
-const EYE_W_DP: f32 = 8.6;
-const EYE_H_DP: f32 = 12.4;
-const HALO_W_DP: f32 = 30.0;
-const HALO_H_DP: f32 = 34.0;
-const INNER_GLOW_W_DP: f32 = 16.0;
-const INNER_GLOW_H_DP: f32 = 20.0;
-const BLUSH_X_DP: f32 = 18.5;
-const BLUSH_Y_DP: f32 = 5.2;
-const BLUSH_W_DP: f32 = 14.0;
-const BLUSH_H_DP: f32 = 9.0;
+const HALO_W_DP: f32 = 38.0;
+const HALO_H_DP: f32 = 26.0;
+const SCAN_BEAM_W_DP: f32 = 34.0;
 
 struct EyeRig {
     root: ContainerVisual,
     halo: SpriteVisual,
-    inner_glow: SpriteVisual,
-    core_vis: ShapeVisual,
-    core_geo: CompositionRoundedRectangleGeometry,
+    oval: SpriteVisual,
+    crescent: SpriteVisual,
 }
 
 pub struct MascotLayer {
     comp: Compositor,
     glow_root: ContainerVisual,
     backdrop: SpriteVisual,
-    orbs: [SpriteVisual; 3],
+    aura: SpriteVisual,
+    scan_beam: SpriteVisual,
     rim: SpriteVisual,
     anchor: ContainerVisual,
     head: ContainerVisual,
     left: EyeRig,
     right: EyeRig,
-    blush_root: ContainerVisual,
-    blushes: [SpriteVisual; 2],
+    _surfaces: Option<(CompositionDrawingSurface, CompositionDrawingSurface)>,
     active: bool,
 }
 
@@ -52,52 +46,82 @@ fn argb(a: u8, r: u8, g: u8, b: u8) -> Color {
 }
 
 impl MascotLayer {
-    pub fn new(comp: &Compositor, depth: &ContainerVisual, dpi: f32) -> Result<Self> {
+    pub fn new(comp: &Compositor, gfx: &Gfx, depth: &ContainerVisual, dpi: f32) -> Result<Self> {
         let glow_root = comp.CreateContainerVisual()?;
         glow_root.SetOpacity(0.0)?;
         depth.Children()?.InsertAtTop(&glow_root)?;
 
-        // Subtle dark interior veil so glowing white eyes & Nusa aurora pop even on Crystal/Blur material.
+        // Glossy deep obsidian visor interior (like EVE's black glass face visor in WALL-E).
         let backdrop = comp.CreateSpriteVisual()?;
-        let dark_brush = comp.CreateLinearGradientBrush()?;
-        dark_brush.SetStartPoint(Vector2 { X: 0.0, Y: 0.0 })?;
-        dark_brush.SetEndPoint(Vector2 { X: 0.0, Y: 1.0 })?;
-        dark_brush.ColorStops()?.Append(&comp.CreateColorGradientStopWithOffsetAndColor(0.0, argb(235, 8, 9, 14))?)?;
-        dark_brush.ColorStops()?.Append(&comp.CreateColorGradientStopWithOffsetAndColor(1.0, argb(215, 10, 14, 26))?)?;
-        backdrop.SetBrush(&dark_brush)?;
+        let visor_brush = comp.CreateLinearGradientBrush()?;
+        visor_brush.SetStartPoint(Vector2 { X: 0.0, Y: 0.0 })?;
+        visor_brush.SetEndPoint(Vector2 { X: 0.0, Y: 1.0 })?;
+        visor_brush
+            .ColorStops()?
+            .Append(&comp.CreateColorGradientStopWithOffsetAndColor(0.0, argb(246, 5, 7, 12))?)?;
+        visor_brush
+            .ColorStops()?
+            .Append(&comp.CreateColorGradientStopWithOffsetAndColor(1.0, argb(236, 7, 12, 22))?)?;
+        backdrop.SetBrush(&visor_brush)?;
         glow_root.Children()?.InsertAtTop(&backdrop)?;
 
-        // Nusa-inspired tri-color ambient interior aurora: Cyan (left), Electric Blue (center), Vivid Violet (right).
-        let orb_specs: [(Color, Color, Color); 3] = [
-            (argb(215, 0, 214, 255), argb(96, 0, 182, 255), argb(0, 0, 150, 255)),
-            (argb(225, 48, 112, 255), argb(108, 42, 96, 245), argb(0, 32, 78, 235)),
-            (argb(215, 138, 68, 255), argb(96, 118, 52, 245), argb(0, 96, 38, 230)),
-        ];
-        let mut orbs_vec = Vec::with_capacity(3);
-        for (c0, c1, c2) in orb_specs {
-            let sp = comp.CreateSpriteVisual()?;
-            let rb = comp.CreateRadialGradientBrush()?;
-            rb.ColorStops()?.Append(&comp.CreateColorGradientStopWithOffsetAndColor(0.0, c0)?)?;
-            rb.ColorStops()?.Append(&comp.CreateColorGradientStopWithOffsetAndColor(0.48, c1)?)?;
-            rb.ColorStops()?.Append(&comp.CreateColorGradientStopWithOffsetAndColor(1.0, c2)?)?;
-            sp.SetBrush(&rb)?;
-            glow_root.Children()?.InsertAtTop(&sp)?;
-            orbs_vec.push(sp);
-        }
-        let [o0, o1, o2]: [SpriteVisual; 3] = orbs_vec.try_into().ok().unwrap();
+        // Subtle monochrome cryo-blue optical aura behind EVE's eyes.
+        let aura = comp.CreateSpriteVisual()?;
+        let aura_brush = comp.CreateRadialGradientBrush()?;
+        aura_brush
+            .ColorStops()?
+            .Append(&comp.CreateColorGradientStopWithOffsetAndColor(0.0, argb(118, 8, 132, 255))?)?;
+        aura_brush
+            .ColorStops()?
+            .Append(&comp.CreateColorGradientStopWithOffsetAndColor(0.52, argb(46, 6, 92, 230))?)?;
+        aura_brush
+            .ColorStops()?
+            .Append(&comp.CreateColorGradientStopWithOffsetAndColor(1.0, argb(0, 4, 64, 200))?)?;
+        aura.SetBrush(&aura_brush)?;
+        glow_root.Children()?.InsertAtTop(&aura)?;
 
-        // Delicate luminous bottom rim highlight clipped smoothly by depth_geo.
+        // EVE's cyan optical scanner curtain (sweeps horizontally during Mood::Scan).
+        let scan_beam = comp.CreateSpriteVisual()?;
+        scan_beam.SetOpacity(0.0)?;
+        let scan_brush = comp.CreateLinearGradientBrush()?;
+        scan_brush.SetStartPoint(Vector2 { X: 0.0, Y: 0.0 })?;
+        scan_brush.SetEndPoint(Vector2 { X: 1.0, Y: 0.0 })?;
+        scan_brush
+            .ColorStops()?
+            .Append(&comp.CreateColorGradientStopWithOffsetAndColor(0.0, argb(0, 20, 180, 255))?)?;
+        scan_brush
+            .ColorStops()?
+            .Append(&comp.CreateColorGradientStopWithOffsetAndColor(0.35, argb(105, 36, 198, 255))?)?;
+        scan_brush
+            .ColorStops()?
+            .Append(&comp.CreateColorGradientStopWithOffsetAndColor(0.50, argb(195, 175, 244, 255))?)?;
+        scan_brush
+            .ColorStops()?
+            .Append(&comp.CreateColorGradientStopWithOffsetAndColor(0.65, argb(105, 36, 198, 255))?)?;
+        scan_brush
+            .ColorStops()?
+            .Append(&comp.CreateColorGradientStopWithOffsetAndColor(1.0, argb(0, 20, 180, 255))?)?;
+        scan_beam.SetBrush(&scan_brush)?;
+        glow_root.Children()?.InsertAtTop(&scan_beam)?;
+
+        // Crisp subtle cryo-cyan glass visor bottom specular rim.
         let rim = comp.CreateSpriteVisual()?;
         let rim_brush = comp.CreateLinearGradientBrush()?;
         rim_brush.SetStartPoint(Vector2 { X: 0.0, Y: 0.0 })?;
         rim_brush.SetEndPoint(Vector2 { X: 1.0, Y: 0.0 })?;
-        rim_brush.ColorStops()?.Append(&comp.CreateColorGradientStopWithOffsetAndColor(0.0, argb(95, 56, 224, 255))?)?;
-        rim_brush.ColorStops()?.Append(&comp.CreateColorGradientStopWithOffsetAndColor(0.5, argb(115, 110, 165, 255))?)?;
-        rim_brush.ColorStops()?.Append(&comp.CreateColorGradientStopWithOffsetAndColor(1.0, argb(95, 175, 115, 255))?)?;
+        rim_brush
+            .ColorStops()?
+            .Append(&comp.CreateColorGradientStopWithOffsetAndColor(0.0, argb(0, 40, 175, 255))?)?;
+        rim_brush
+            .ColorStops()?
+            .Append(&comp.CreateColorGradientStopWithOffsetAndColor(0.50, argb(82, 85, 210, 255))?)?;
+        rim_brush
+            .ColorStops()?
+            .Append(&comp.CreateColorGradientStopWithOffsetAndColor(1.0, argb(0, 40, 175, 255))?)?;
         rim.SetBrush(&rim_brush)?;
         glow_root.Children()?.InsertAtTop(&rim)?;
 
-        // Eye rig hierarchy: anchor (follows notch geometry) -> head (animated gaze/bounce/tilt/opacity).
+        // Eye rig hierarchy: anchor (tracks notch center) -> head (gaze/float/tilt/opacity).
         let anchor = comp.CreateContainerVisual()?;
         depth.Children()?.InsertAtTop(&anchor)?;
         let head = comp.CreateContainerVisual()?;
@@ -105,33 +129,17 @@ impl MascotLayer {
         head.SetCenterPoint(Vector3 { X: 0.0, Y: 0.0, Z: 0.0 })?;
         anchor.Children()?.InsertAtTop(&head)?;
 
-        // Soft cheek blush sprites (shown during Happy / Wink / Peekaboo / Excited).
-        let blush_root = comp.CreateContainerVisual()?;
-        blush_root.SetOpacity(0.0)?;
-        head.Children()?.InsertAtTop(&blush_root)?;
-        let blush_brush = comp.CreateRadialGradientBrush()?;
-        blush_brush.ColorStops()?.Append(&comp.CreateColorGradientStopWithOffsetAndColor(0.0, argb(175, 255, 128, 196))?)?;
-        blush_brush.ColorStops()?.Append(&comp.CreateColorGradientStopWithOffsetAndColor(0.55, argb(72, 220, 110, 225))?)?;
-        blush_brush.ColorStops()?.Append(&comp.CreateColorGradientStopWithOffsetAndColor(1.0, argb(0, 180, 95, 255))?)?;
-        let blush_l = comp.CreateSpriteVisual()?;
-        let blush_r = comp.CreateSpriteVisual()?;
-        blush_l.SetBrush(&blush_brush)?;
-        blush_r.SetBrush(&blush_brush)?;
-        blush_root.Children()?.InsertAtTop(&blush_l)?;
-        blush_root.Children()?.InsertAtTop(&blush_r)?;
-
-        // Shared halo & inner-bloom radial brushes for the two glowing eyes (zero extra GPU textures).
+        // Shared soft sapphire-cyan optical bloom behind each eye.
         let halo_brush = comp.CreateRadialGradientBrush()?;
-        halo_brush.ColorStops()?.Append(&comp.CreateColorGradientStopWithOffsetAndColor(0.0, argb(175, 185, 228, 255))?)?;
-        halo_brush.ColorStops()?.Append(&comp.CreateColorGradientStopWithOffsetAndColor(0.42, argb(78, 100, 168, 255))?)?;
-        halo_brush.ColorStops()?.Append(&comp.CreateColorGradientStopWithOffsetAndColor(1.0, argb(0, 65, 125, 255))?)?;
-
-        let inner_brush = comp.CreateRadialGradientBrush()?;
-        inner_brush.ColorStops()?.Append(&comp.CreateColorGradientStopWithOffsetAndColor(0.0, argb(215, 245, 252, 255))?)?;
-        inner_brush.ColorStops()?.Append(&comp.CreateColorGradientStopWithOffsetAndColor(0.55, argb(92, 198, 235, 255))?)?;
-        inner_brush.ColorStops()?.Append(&comp.CreateColorGradientStopWithOffsetAndColor(1.0, argb(0, 150, 210, 255))?)?;
-
-        let white_brush = comp.CreateColorBrushWithColor(argb(255, 255, 255, 255))?;
+        halo_brush
+            .ColorStops()?
+            .Append(&comp.CreateColorGradientStopWithOffsetAndColor(0.0, argb(140, 28, 172, 255))?)?;
+        halo_brush
+            .ColorStops()?
+            .Append(&comp.CreateColorGradientStopWithOffsetAndColor(0.48, argb(56, 14, 118, 245))?)?;
+        halo_brush
+            .ColorStops()?
+            .Append(&comp.CreateColorGradientStopWithOffsetAndColor(1.0, argb(0, 8, 84, 220))?)?;
 
         let make_eye = || -> Result<EyeRig> {
             let root = comp.CreateContainerVisual()?;
@@ -141,19 +149,15 @@ impl MascotLayer {
             halo.SetBrush(&halo_brush)?;
             root.Children()?.InsertAtTop(&halo)?;
 
-            let inner_glow = comp.CreateSpriteVisual()?;
-            inner_glow.SetBrush(&inner_brush)?;
-            root.Children()?.InsertAtTop(&inner_glow)?;
+            let oval = comp.CreateSpriteVisual()?;
+            root.Children()?.InsertAtTop(&oval)?;
 
-            let core_geo = comp.CreateRoundedRectangleGeometry()?;
-            let shape = comp.CreateSpriteShapeWithGeometry(&core_geo)?;
-            shape.SetFillBrush(&white_brush)?;
-            let core_vis = comp.CreateShapeVisual()?;
-            core_vis.Shapes()?.Append(&shape)?;
-            root.Children()?.InsertAtTop(&core_vis)?;
+            let crescent = comp.CreateSpriteVisual()?;
+            crescent.SetOpacity(0.0)?;
+            root.Children()?.InsertAtTop(&crescent)?;
 
             head.Children()?.InsertAtTop(&root)?;
-            Ok(EyeRig { root, halo, inner_glow, core_vis, core_geo })
+            Ok(EyeRig { root, halo, oval, crescent })
         };
 
         let left = make_eye()?;
@@ -163,76 +167,82 @@ impl MascotLayer {
             comp: comp.clone(),
             glow_root,
             backdrop,
-            orbs: [o0, o1, o2],
+            aura,
+            scan_beam,
             rim,
             anchor,
             head,
             left,
             right,
-            blush_root,
-            blushes: [blush_l, blush_r],
+            _surfaces: None,
             active: false,
         };
-        layer.set_dpi(dpi);
+        layer.set_dpi(gfx, dpi);
         Ok(layer)
     }
 
-    pub fn set_dpi(&mut self, dpi: f32) {
-        let ew = (EYE_W_DP * dpi).max(4.0);
-        let eh = (EYE_H_DP * dpi).max(6.0);
-        let pad = (2.0 * dpi).ceil();
-        let sv_w = ew + 2.0 * pad;
-        let sv_h = eh + 2.0 * pad;
-        let hw = HALO_W_DP * dpi;
-        let hh = HALO_H_DP * dpi;
-        let iw = INNER_GLOW_W_DP * dpi;
-        let ih = INNER_GLOW_H_DP * dpi;
-
-        for (side, eye) in [(-1.0f32, &self.left), (1.0f32, &self.right)] {
-            let _ = eye.root.SetOffset(Vector3 { X: side * EYE_GAP_HALF_DP * dpi, Y: 0.0, Z: 0.0 });
-            let _ = eye.halo.SetSize(Vector2 { X: hw, Y: hh });
-            let _ = eye.halo.SetOffset(Vector3 { X: -hw * 0.5, Y: -hh * 0.5, Z: 0.0 });
-            let _ = eye.inner_glow.SetSize(Vector2 { X: iw, Y: ih });
-            let _ = eye.inner_glow.SetOffset(Vector3 { X: -iw * 0.5, Y: -ih * 0.5, Z: 0.0 });
-            let _ = eye.core_vis.SetSize(Vector2 { X: sv_w, Y: sv_h });
-            let _ = eye.core_vis.SetOffset(Vector3 { X: -sv_w * 0.5, Y: -sv_h * 0.5, Z: 0.0 });
-            let _ = eye.core_geo.SetOffset(Vector2 { X: pad, Y: pad });
-            let _ = eye.core_geo.SetSize(Vector2 { X: ew, Y: eh });
-            let _ = eye.core_geo.SetCornerRadius(Vector2 { X: ew * 0.5, Y: ew * 0.5 });
+    pub fn set_dpi(&mut self, gfx: &Gfx, dpi: f32) {
+        let oval_bmp = render_eve_oval(dpi);
+        let cres_bmp = render_eve_crescent(dpi);
+        if let (Ok(s_oval), Ok(s_cres)) = (
+            gfx.surface_from_bgra(oval_bmp.w, oval_bmp.h, &oval_bmp.bgra),
+            gfx.surface_from_bgra(cres_bmp.w, cres_bmp.h, &cres_bmp.bgra),
+        ) {
+            if let (Ok(b_oval), Ok(b_cres)) = (
+                self.comp.CreateSurfaceBrushWithSurface(&s_oval),
+                self.comp.CreateSurfaceBrushWithSurface(&s_cres),
+            ) {
+                let _ = b_oval.SetStretch(CompositionStretch::None);
+                let _ = b_cres.SetStretch(CompositionStretch::None);
+                for eye in [&self.left, &self.right] {
+                    let _ = eye.oval.SetBrush(&b_oval);
+                    let _ = eye.crescent.SetBrush(&b_cres);
+                }
+            }
+            self._surfaces = Some((s_oval, s_cres));
         }
 
-        let bw = BLUSH_W_DP * dpi;
-        let bh = BLUSH_H_DP * dpi;
-        for (side, b) in [(-1.0f32, &self.blushes[0]), (1.0f32, &self.blushes[1])] {
-            let _ = b.SetSize(Vector2 { X: bw, Y: bh });
-            let _ = b.SetOffset(Vector3 {
-                X: side * BLUSH_X_DP * dpi - bw * 0.5,
-                Y: BLUSH_Y_DP * dpi - bh * 0.5,
+        let (tw, th) = (oval_bmp.w as f32, oval_bmp.h as f32);
+        let (hw, hh) = (HALO_W_DP * dpi, HALO_H_DP * dpi);
+        for (side, eye) in [(-1.0f32, &self.left), (1.0f32, &self.right)] {
+            let _ = eye.root.SetOffset(Vector3 {
+                X: side * EYE_GAP_HALF_DP * dpi,
+                Y: 0.0,
                 Z: 0.0,
             });
+            let _ = eye.halo.SetSize(Vector2 { X: hw, Y: hh });
+            let _ = eye.halo.SetOffset(Vector3 { X: -hw * 0.5, Y: -hh * 0.5, Z: 0.0 });
+            for sp in [&eye.oval, &eye.crescent] {
+                let _ = sp.SetSize(Vector2 { X: tw, Y: th });
+                let _ = sp.SetOffset(Vector3 { X: -tw * 0.5, Y: -th * 0.5, Z: 0.0 });
+            }
         }
     }
 
-    pub fn layout(&self, x0: f32, w: f32, h: f32, over: f32, springy: Option<(f32, u32)>) {
+    pub fn layout(&self, x0: f32, w: f32, h: f32, over: f32, dpi: f32, springy: Option<(f32, u32)>) {
         let _ = self.backdrop.SetOffset(Vector3 { X: x0, Y: -over, Z: 0.0 });
         let _ = self.backdrop.SetSize(Vector2 { X: w, Y: h + over });
 
-        let orb_w = w * 0.92;
-        let orb_h = (h * 1.65).max(46.0);
-        let centers_x = [x0 + w * 0.16, x0 + w * 0.50, x0 + w * 0.84];
-        let centers_y = [h * 0.98, h * 1.02, h * 0.98];
-        for (i, orb) in self.orbs.iter().enumerate() {
-            let _ = orb.SetSize(Vector2 { X: orb_w, Y: orb_h });
-            let _ = orb.SetOffset(Vector3 {
-                X: centers_x[i] - orb_w * 0.5,
-                Y: centers_y[i] - orb_h * 0.5,
-                Z: 0.0,
-            });
-        }
+        let aura_w = w * 0.86;
+        let aura_h = (h * 1.50).max(42.0);
+        let _ = self.aura.SetSize(Vector2 { X: aura_w, Y: aura_h });
+        let _ = self.aura.SetOffset(Vector3 {
+            X: x0 + (w - aura_w) * 0.5,
+            Y: h * 0.62 - aura_h * 0.5,
+            Z: 0.0,
+        });
 
-        let rim_h = (h * 0.06).clamp(1.5, 3.0);
-        let _ = self.rim.SetSize(Vector2 { X: w, Y: rim_h });
-        let _ = self.rim.SetOffset(Vector3 { X: x0, Y: h - rim_h, Z: 0.0 });
+        let beam_w = (SCAN_BEAM_W_DP * dpi).max(20.0);
+        let _ = self.scan_beam.SetSize(Vector2 { X: beam_w, Y: h + over });
+        let _ = self.scan_beam.SetOffset(Vector3 {
+            X: x0 + w * 0.5 - beam_w * 0.5,
+            Y: -over,
+            Z: 0.0,
+        });
+
+        let rim_h = (1.5 * dpi).clamp(1.0, 2.5);
+        let _ = self.rim.SetSize(Vector2 { X: w * 0.78, Y: rim_h });
+        let _ = self.rim.SetOffset(Vector3 { X: x0 + w * 0.11, Y: h - rim_h, Z: 0.0 });
 
         let cx = x0 + w * 0.5;
         let cy = h * 0.52;
@@ -249,10 +259,13 @@ impl MascotLayer {
         }
     }
 
-    pub fn play(&mut self, mood: Mood, dpi: f32, reduce_motion: bool) {
+    pub fn play(&mut self, mood: Mood, dpi: f32, x0: f32, w: f32, reduce_motion: bool) {
         self.active = true;
         let r = routine(mood, reduce_motion);
         let total = dur(r.duration_ms);
+        let beam_w = (SCAN_BEAM_W_DP * dpi).max(20.0);
+        let beam_center_x = x0 + w * 0.5 - beam_w * 0.5;
+
         let go = || -> Result<()> {
             let smooth: CompositionEasingFunction = self
                 .comp
@@ -260,76 +273,37 @@ impl MascotLayer {
                 .cast()?;
             let snappy: CompositionEasingFunction = self
                 .comp
-                .CreateCubicBezierEasingFunction(Vector2 { X: 0.22, Y: 1.28 }, Vector2 { X: 0.32, Y: 1.0 })?
+                .CreateCubicBezierEasingFunction(Vector2 { X: 0.22, Y: 1.25 }, Vector2 { X: 0.32, Y: 1.0 })?
                 .cast()?;
 
-            let head_obj: CompositionObject = self.head.cast()?;
-            let glow_obj: CompositionObject = self.glow_root.cast()?;
-            let blush_obj: CompositionObject = self.blush_root.cast()?;
-            let left_obj: CompositionObject = self.left.root.cast()?;
-            let right_obj: CompositionObject = self.right.root.cast()?;
-
-            let ax = self.comp.CreateScalarKeyFrameAnimation()?;
-            for &(t, vx) in r.offset_x {
-                if t == 0.0 {
-                    ax.InsertKeyFrame(0.0, vx * dpi)?;
-                } else {
-                    ax.InsertKeyFrameWithEasingFunction(t, vx * dpi, &smooth)?;
+            let scalar_anim = |track: &[(f32, f32)], mult: f32, ease: &CompositionEasingFunction| -> Result<_> {
+                let a = self.comp.CreateScalarKeyFrameAnimation()?;
+                for &(t, v) in track {
+                    if t == 0.0 {
+                        a.InsertKeyFrame(0.0, v * mult)?;
+                    } else {
+                        a.InsertKeyFrameWithEasingFunction(t, v * mult, ease)?;
+                    }
                 }
-            }
-            ax.SetDuration(total)?;
+                a.SetDuration(total)?;
+                Ok(a)
+            };
 
-            let ay = self.comp.CreateScalarKeyFrameAnimation()?;
-            for &(t, vy) in r.offset_y {
-                if t == 0.0 {
-                    ay.InsertKeyFrame(0.0, vy * dpi)?;
-                } else {
-                    ay.InsertKeyFrameWithEasingFunction(t, vy * dpi, &snappy)?;
+            let inv_scalar_anim = |track: &[(f32, f32)], ease: &CompositionEasingFunction| -> Result<_> {
+                let a = self.comp.CreateScalarKeyFrameAnimation()?;
+                for &(t, v) in track {
+                    let iv = (1.0 - v).clamp(0.0, 1.0);
+                    if t == 0.0 {
+                        a.InsertKeyFrame(0.0, iv)?;
+                    } else {
+                        a.InsertKeyFrameWithEasingFunction(t, iv, ease)?;
+                    }
                 }
-            }
-            ay.SetDuration(total)?;
+                a.SetDuration(total)?;
+                Ok(a)
+            };
 
-            let rot = self.comp.CreateScalarKeyFrameAnimation()?;
-            for &(t, deg) in r.tilt_deg {
-                if t == 0.0 {
-                    rot.InsertKeyFrame(0.0, deg)?;
-                } else {
-                    rot.InsertKeyFrameWithEasingFunction(t, deg, &smooth)?;
-                }
-            }
-            rot.SetDuration(total)?;
-
-            let op = self.comp.CreateScalarKeyFrameAnimation()?;
-            for &(t, v) in r.opacity {
-                if t == 0.0 {
-                    op.InsertKeyFrame(0.0, v)?;
-                } else {
-                    op.InsertKeyFrameWithEasingFunction(t, v, &smooth)?;
-                }
-            }
-            op.SetDuration(total)?;
-
-            let gl = self.comp.CreateScalarKeyFrameAnimation()?;
-            for &(t, v) in r.glow {
-                if t == 0.0 {
-                    gl.InsertKeyFrame(0.0, v)?;
-                } else {
-                    gl.InsertKeyFrameWithEasingFunction(t, v, &smooth)?;
-                }
-            }
-            gl.SetDuration(total)?;
-
-            let bl = self.comp.CreateScalarKeyFrameAnimation()?;
-            for &(t, v) in r.blush {
-                if t == 0.0 {
-                    bl.InsertKeyFrame(0.0, v)?;
-                } else {
-                    bl.InsertKeyFrameWithEasingFunction(t, v, &smooth)?;
-                }
-            }
-            bl.SetDuration(total)?;
-
-            let make_scale = |track: &[(f32, f32, f32)]| -> Result<_> {
+            let scale_anim = |track: &[(f32, f32, f32)]| -> Result<_> {
                 let sc = self.comp.CreateVector3KeyFrameAnimation()?;
                 for &(t, sx, sy) in track {
                     let v = Vector3 { X: sx, Y: sy, Z: 1.0 };
@@ -342,17 +316,51 @@ impl MascotLayer {
                 sc.SetDuration(total)?;
                 Ok(sc)
             };
-            let ls = make_scale(r.left_scale)?;
-            let rs = make_scale(r.right_scale)?;
 
-            head_obj.StartAnimation(&HSTRING::from("Offset.X"), &ax)?;
-            head_obj.StartAnimation(&HSTRING::from("Offset.Y"), &ay)?;
-            head_obj.StartAnimation(&HSTRING::from("RotationAngleInDegrees"), &rot)?;
-            head_obj.StartAnimation(&HSTRING::from("Opacity"), &op)?;
-            glow_obj.StartAnimation(&HSTRING::from("Opacity"), &gl)?;
-            blush_obj.StartAnimation(&HSTRING::from("Opacity"), &bl)?;
-            left_obj.StartAnimation(&HSTRING::from("Scale"), &ls)?;
-            right_obj.StartAnimation(&HSTRING::from("Scale"), &rs)?;
+            let head_obj: CompositionObject = self.head.cast()?;
+            let glow_obj: CompositionObject = self.glow_root.cast()?;
+            let beam_obj: CompositionObject = self.scan_beam.cast()?;
+            let l_root: CompositionObject = self.left.root.cast()?;
+            let r_root: CompositionObject = self.right.root.cast()?;
+            let l_oval: CompositionObject = self.left.oval.cast()?;
+            let l_cres: CompositionObject = self.left.crescent.cast()?;
+            let r_oval: CompositionObject = self.right.oval.cast()?;
+            let r_cres: CompositionObject = self.right.crescent.cast()?;
+
+            head_obj.StartAnimation(&HSTRING::from("Offset.X"), &scalar_anim(r.offset_x, dpi, &smooth)?)?;
+            head_obj.StartAnimation(&HSTRING::from("Offset.Y"), &scalar_anim(r.offset_y, dpi, &snappy)?)?;
+            head_obj.StartAnimation(&HSTRING::from("RotationAngleInDegrees"), &scalar_anim(r.head_tilt, 1.0, &smooth)?)?;
+            head_obj.StartAnimation(&HSTRING::from("Opacity"), &scalar_anim(r.opacity, 1.0, &smooth)?)?;
+            glow_obj.StartAnimation(&HSTRING::from("Opacity"), &scalar_anim(r.glow, 1.0, &smooth)?)?;
+
+            l_root.StartAnimation(&HSTRING::from("RotationAngleInDegrees"), &scalar_anim(r.left_tilt, 1.0, &smooth)?)?;
+            r_root.StartAnimation(&HSTRING::from("RotationAngleInDegrees"), &scalar_anim(r.right_tilt, 1.0, &smooth)?)?;
+            l_root.StartAnimation(&HSTRING::from("Scale"), &scale_anim(r.left_scale)?)?;
+            r_root.StartAnimation(&HSTRING::from("Scale"), &scale_anim(r.right_scale)?)?;
+
+            // Smooth LED cross-morph between EVE's scanline oval and `◠` happy scanline crescent!
+            l_oval.StartAnimation(&HSTRING::from("Opacity"), &inv_scalar_anim(r.left_happy, &smooth)?)?;
+            l_cres.StartAnimation(&HSTRING::from("Opacity"), &scalar_anim(r.left_happy, 1.0, &smooth)?)?;
+            r_oval.StartAnimation(&HSTRING::from("Opacity"), &inv_scalar_anim(r.right_happy, &smooth)?)?;
+            r_cres.StartAnimation(&HSTRING::from("Opacity"), &scalar_anim(r.right_happy, 1.0, &smooth)?)?;
+
+            // EVE optical scanner sweep beam
+            let bx = self.comp.CreateScalarKeyFrameAnimation()?;
+            let bo = self.comp.CreateScalarKeyFrameAnimation()?;
+            for &(t, frac_x, op) in r.scan {
+                let px = beam_center_x + frac_x * w;
+                if t == 0.0 {
+                    bx.InsertKeyFrame(0.0, px)?;
+                    bo.InsertKeyFrame(0.0, op)?;
+                } else {
+                    bx.InsertKeyFrameWithEasingFunction(t, px, &smooth)?;
+                    bo.InsertKeyFrameWithEasingFunction(t, op, &smooth)?;
+                }
+            }
+            bx.SetDuration(total)?;
+            bo.SetDuration(total)?;
+            beam_obj.StartAnimation(&HSTRING::from("Offset.X"), &bx)?;
+            beam_obj.StartAnimation(&HSTRING::from("Opacity"), &bo)?;
             Ok(())
         };
         let _ = go();
@@ -372,19 +380,30 @@ impl MascotLayer {
         if let Ok(glow_obj) = self.glow_root.cast::<CompositionObject>() {
             let _ = glow_obj.StopAnimation(&HSTRING::from("Opacity"));
         }
-        if let Ok(blush_obj) = self.blush_root.cast::<CompositionObject>() {
-            let _ = blush_obj.StopAnimation(&HSTRING::from("Opacity"));
+        if let Ok(beam_obj) = self.scan_beam.cast::<CompositionObject>() {
+            let _ = beam_obj.StopAnimation(&HSTRING::from("Offset.X"));
+            let _ = beam_obj.StopAnimation(&HSTRING::from("Opacity"));
         }
         for eye in [&self.left, &self.right] {
             if let Ok(o) = eye.root.cast::<CompositionObject>() {
                 let _ = o.StopAnimation(&HSTRING::from("Scale"));
+                let _ = o.StopAnimation(&HSTRING::from("RotationAngleInDegrees"));
+            }
+            if let Ok(o) = eye.oval.cast::<CompositionObject>() {
+                let _ = o.StopAnimation(&HSTRING::from("Opacity"));
+            }
+            if let Ok(o) = eye.crescent.cast::<CompositionObject>() {
+                let _ = o.StopAnimation(&HSTRING::from("Opacity"));
             }
             let _ = eye.root.SetScale(Vector3 { X: 1.0, Y: 1.0, Z: 1.0 });
+            let _ = eye.root.SetRotationAngleInDegrees(0.0);
+            let _ = eye.oval.SetOpacity(1.0);
+            let _ = eye.crescent.SetOpacity(0.0);
         }
         let _ = self.head.SetOffset(Vector3 { X: 0.0, Y: 0.0, Z: 0.0 });
         let _ = self.head.SetRotationAngleInDegrees(0.0);
         let _ = self.head.SetOpacity(0.0);
         let _ = self.glow_root.SetOpacity(0.0);
-        let _ = self.blush_root.SetOpacity(0.0);
+        let _ = self.scan_beam.SetOpacity(0.0);
     }
 }

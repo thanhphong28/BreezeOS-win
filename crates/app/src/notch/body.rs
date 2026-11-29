@@ -53,6 +53,7 @@ pub struct Body {
     waves: Vec<(ContainerVisual, SpriteVisual, CompositionColorGradientStop, CompositionColorGradientStop)>,
     wave_key: (i32, i32),
     aurora_on: bool,
+    dpi: f32,
     mascot: MascotLayer,
 }
 
@@ -112,7 +113,7 @@ impl Body {
             aurora.Children()?.InsertAtTop(&holder)?;
             waves.push((holder, sprite, s0, s1));
         }
-        let mascot = MascotLayer::new(comp, &depth, dpi)?;
+        let mascot = MascotLayer::new(comp, gfx, &depth, dpi)?;
         let content = comp.CreateContainerVisual()?;
         let ghost = comp.CreateContainerVisual()?;
         stage.Children()?.InsertAtTop(&ghost)?;
@@ -142,6 +143,7 @@ impl Body {
             waves,
             wave_key: (0, 0),
             aurora_on: false,
+            dpi,
             mascot,
         };
         body.paint_ears(tier);
@@ -155,9 +157,10 @@ impl Body {
     }
 
     pub fn remake_ears(&mut self, gfx: &Gfx, dpi: f32, tier: Tier) {
+        self.dpi = dpi;
         self.ear = (13.0 * dpi).ceil();
         self.top_over = 32.0 * dpi;
-        self.mascot.set_dpi(dpi);
+        self.mascot.set_dpi(gfx, dpi);
         for (i, left) in [true, false].into_iter().enumerate() {
             let b = ears::bitmap(self.ear as u32, ONYX, 255, left);
             if let Ok(s) = gfx.surface_from_bgra(b.w, b.h, &b.bgra) {
@@ -253,7 +256,7 @@ impl Body {
         }
         let _ = self.sheen.SetOffset(Vector3 { X: x0, Y: -over, Z: 0.0 });
         let _ = self.sheen.SetSize(Vector2 { X: w, Y: h + over });
-        self.mascot.layout(x0, w, h, over, springy);
+        self.mascot.layout(x0, w, h, over, self.dpi, springy);
         let key = ((w / 8.0).round() as i32, (h / 8.0).round() as i32);
         if key == self.wave_key {
             for (i, (holder, _, _, _)) in self.waves.iter().enumerate() {
@@ -334,8 +337,8 @@ impl Body {
         }
     }
 
-    pub fn play_mascot(&mut self, mood: nacre_core::notch::mascot::Mood, dpi: f32, reduce_motion: bool) {
-        self.mascot.play(mood, dpi, reduce_motion);
+    pub fn play_mascot(&mut self, mood: nacre_core::notch::mascot::Mood, dpi: f32, x0: f32, w: f32, reduce_motion: bool) {
+        self.mascot.play(mood, dpi, x0, w, reduce_motion);
     }
 
     pub fn stop_mascot(&mut self) {

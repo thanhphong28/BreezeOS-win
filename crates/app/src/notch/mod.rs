@@ -789,7 +789,8 @@ impl Notch {
         self.update_visibility();
         self.refresh();
         if self.look.view == View::Compact(state::Activity::Mascot) {
-            self.body.play_mascot(mood, self.dpi, s.reduce_motion);
+            let x0 = self.x0();
+            self.body.play_mascot(mood, self.dpi, x0, self.size.w, s.reduce_motion);
             let dur = nacre_core::notch::mascot::routine(mood, s.reduce_motion).duration_ms;
             timer(self.hwnd, T_MASCOT_END, dur + 40);
         } else {

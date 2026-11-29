@@ -92,8 +92,17 @@ const T_HIDE0: usize = 1;
 const T_DWELL0: usize = 3;
 const T_RECONF: usize = 5;
 const T_FIN0: usize = 6;
+const T_OSD: usize = 9;
+const OSD_SWEEP_DELAYS_MS: [u32; 4] = [16, 45, 100, 210];
 
 static ENABLED: AtomicBool = AtomicBool::new(true);
+
+fn on_shell_win_event(event: u32, hwnd: isize) {
+    use nacre_platform::wins::tracker::{EV_LOCATION, EV_SHOW, EV_UNCLOAKED};
+    if ENABLED.load(Ordering::Relaxed) && matches!(event, EV_SHOW | EV_UNCLOAKED | EV_LOCATION) {
+        osd::hide_if_native_osd(hwnd);
+    }
+}
 
 #[derive(Clone, Copy, PartialEq)]
 enum Kind {
@@ -126,6 +135,7 @@ pub struct Hud {
     bars: Vec<Bar>,
     dragging: Option<usize>,
     last_glyph: [String; 2],
+    osd_step: usize,
 }
 
 fn xy_y(lp: LPARAM) -> f32 {
@@ -200,6 +210,7 @@ impl Hud {
             let ctl = CreateWindowExW(WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE, ctl_class, w!("nacre-hud"), WS_POPUP, 0, 0, 0, 0, None, None, Some(hi), None)?;
             CTL.store(ctl.0 as isize, Ordering::Relaxed);
             install_volume_keys();
+            nacre_platform::wins::tracker::install_fx(on_shell_win_event);
             let dpi = GetDpiForWindow(ctl).max(96) as f32 / 96.0;
             let screen = sys::screen_size();
             let tier = glass.unwrap_or_else(|| {
@@ -286,6 +297,7 @@ impl Hud {
                 bars,
                 dragging: None,
                 last_glyph: [String::new(), String::new()],
+                osd_step: 0,
             });
             hud.update_values(false);
             hud.update_title(0);
@@ -465,6 +477,10 @@ impl Hud {
             WM_VOLUME | WM_BRIGHT => {
                 if ENABLED.load(Ordering::Relaxed) {
                     osd::hide_native();
+                    self.osd_step = 0;
+                    unsafe {
+                        SetTimer(Some(self.hwnd), T_OSD, OSD_SWEEP_DELAYS_MS[0], None);
+                    }
                 }
                 self.update_values(true);
                 if crate::controlcenter::is_open() {
@@ -550,6 +566,17 @@ impl Hud {
                         self.update_values(false);
                         self.show(i);
                         self.hold(i);
+                    }
+                    T_OSD => {
+                        if ENABLED.load(Ordering::Relaxed) {
+                            osd::hide_native();
+                            self.osd_step += 1;
+                            if let Some(&ms) = OSD_SWEEP_DELAYS_MS.get(self.osd_step) {
+                                unsafe {
+                                    SetTimer(Some(self.hwnd), T_OSD, ms, None);
+                                }
+                            }
+                        }
                     }
                     T_RECONF => {}
                     _ => {}
