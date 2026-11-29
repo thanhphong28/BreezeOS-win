@@ -101,7 +101,8 @@ pub struct Data<'a> {
     pub cal: CalView<'a>,
     pub send: Option<SendView<'a>>,
     pub send_zone: bool,
-    pub pill: Option<PillView>,
+    pub pill: Option<PillView<'a>>,
+    pub prev_tab: Option<Tab>,
     pub todo: Vec<TodoRow>,
     pub todo_done: usize,
     pub todo_total: usize,
@@ -158,11 +159,13 @@ impl FocusView {
     }
 }
 
-pub struct PillView {
+pub struct PillView<'a> {
     pub kind: nacre_core::notch::pills::Kind,
+    pub app: String,
     pub title: String,
     pub sub: String,
     pub swatch: Option<[u8; 3]>,
+    pub icon: Option<&'a CompositionDrawingSurface>,
 }
 
 pub struct TodoRow {
@@ -310,15 +313,32 @@ fn clock_parts() -> (String, String) {
     (date, time)
 }
 
-fn page_dots(p: &mut Painter, c: &ContainerVisual, f: Frame, cur: Tab, accent: [u8; 3], regions: &mut Vec<Region>) {
+fn page_dots(p: &mut Painter, c: &ContainerVisual, f: Frame, cur: Tab, prev: Option<Tab>, accent: [u8; 3], regions: &mut Vec<Region>) {
     let cy = f.h - p.px(9.0);
     let (dot, long, gap) = (p.px(5.0), p.px(16.0), p.px(5.0));
     let total: f32 = Tab::ALL.iter().map(|t| if *t == cur { long } else { dot }).sum::<f32>() + gap * (Tab::ALL.len() as f32 - 1.0);
-    let mut x = f.x0 + f.w / 2.0 - total / 2.0;
+    let x_start = f.x0 + f.w / 2.0 - total / 2.0;
+    let prev_x = prev.filter(|pt| *pt != cur).map(|pt| {
+        let idx = Tab::ALL.iter().position(|t| *t == pt).unwrap_or(0);
+        x_start + idx as f32 * (dot + gap)
+    });
+    let mut x = x_start;
     for t in Tab::ALL {
         let w = if t == cur { long } else { dot };
         let n0 = kids(c);
-        p.rect(c, x, cy - dot / 2.0, w, dot, dot / 2.0, if t == cur { rgb(accent, 255) } else { white(70) });
+        let sprite = p.rect(c, x, cy - dot / 2.0, w, dot, dot / 2.0, if t == cur { rgb(accent, 255) } else { white(70) });
+        if t == cur {
+            if let (Some(px0), Some(v)) = (prev_x, sprite) {
+                let _ = crate::motion::vec3(
+                    &p.comp,
+                    &v,
+                    "Offset",
+                    Vector3 { X: px0, Y: cy - dot / 2.0, Z: 0.0 },
+                    Vector3 { X: x, Y: cy - dot / 2.0, Z: 0.0 },
+                    nacre_core::notch::state::motion::TAB_SLIDE_MS,
+                );
+            }
+        }
         regions.push(Region { x: x - gap / 2.0, y: cy - p.px(8.0), w: w + gap, h: p.px(16.0), action: Action::Tab(t), vis: group_since(c, n0) });
         x += w + gap;
     }
@@ -342,6 +362,7 @@ pub fn draw(p: &mut Painter, c: &ContainerVisual, look: Look, f: Frame, d: &Data
         View::Compact(Activity::Shelf) => compact_shelf(p, c, f, d),
         View::Compact(Activity::Download) => compact_download(p, c, f, d),
         View::Compact(Activity::Player) => compact_player(p, c, f, d, regions, live),
+        View::Compact(Activity::Notice) => compact_notice(p, c, f, d),
         View::Compact(Activity::Pill) => compact_pill(p, c, f, d),
         View::Compact(Activity::Meeting) => compact_meeting(p, c, f, d, regions),
         View::Open(tab) => {
@@ -908,6 +929,51 @@ fn spin(p: &Painter, v: &SpriteVisual, n: f32, now_ms: i64) {
     let _ = go();
 }
 
+fn compact_notice(p: &mut Painter, c: &ContainerVisual, f: Frame, d: &Data) {
+    let Some(pv) = &d.pill else { return };
+    let cy = f.h / 2.0;
+    let accent = crate::prefs::accent();
+    let app_col = [
+        ((accent[0] as u16 * 3 + 255 * 2) / 5) as u8,
+        ((accent[1] as u16 * 3 + 255 * 2) / 5) as u8,
+        ((accent[2] as u16 * 3 + 255 * 2) / 5) as u8,
+    ];
+    let isz = p.px(36.0);
+    let ix = f.x0 + p.px(13.0);
+    let iy = cy - isz / 2.0;
+    let ir = p.px(9.5);
+    match pv.icon {
+        Some(surf) => {
+            p.rect(c, ix - p.px(1.0), iy - p.px(1.0), isz + p.px(2.0), isz + p.px(2.0), ir + p.px(1.0), white(28));
+            p.image(c, surf, ix, iy, isz, isz, ir);
+        }
+        None => {
+            p.rect(c, ix, iy, isz, isz, ir, Color { A: 240, R: accent[0], G: accent[1], B: accent[2] });
+            p.sym(c, Sym::Bell, ix + isz / 2.0, cy, 17.0, WHITE, 1.0);
+        }
+    }
+
+    let tx = ix + isz + p.px(11.0);
+    let right = f.x0 + f.w - p.px(15.0);
+    let avail = (right - tx).max(p.px(60.0));
+    let now_label = localized("now", "vừa xong");
+    let now_w = p.measure(now_label, 10.0, 500) + p.px(6.0);
+    let app_label = if pv.app.is_empty() { "Windows" } else { pv.app.as_str() };
+
+    if !pv.sub.is_empty() {
+        let app_max = (avail - now_w - p.px(6.0)).max(p.px(40.0));
+        p.text(c, &p.fit(app_label, 10.5, 700, app_max), tx, p.px(6.5), 10.5, 700, app_col, 0.95, Anchor::Left, app_max + p.px(4.0));
+        p.text(c, now_label, right, p.px(7.0), 10.0, 500, WHITE, 0.45, Anchor::Right, now_w + p.px(4.0));
+        p.text(c, &p.fit(&pv.title, 12.5, 700, avail), tx, p.px(21.0), 12.5, 700, WHITE, 0.99, Anchor::Left, avail + p.px(4.0));
+        p.text(c, &p.fit(&pv.sub, 11.3, 500, avail), tx, p.px(37.5), 11.3, 500, WHITE, 0.74, Anchor::Left, avail + p.px(4.0));
+    } else {
+        let app_max = (avail - now_w - p.px(6.0)).max(p.px(40.0));
+        p.text(c, &p.fit(app_label, 10.8, 700, app_max), tx, p.px(11.0), 10.8, 700, app_col, 0.95, Anchor::Left, app_max + p.px(4.0));
+        p.text(c, now_label, right, p.px(11.5), 10.0, 500, WHITE, 0.45, Anchor::Right, now_w + p.px(4.0));
+        p.text(c, &p.fit(&pv.title, 13.0, 700, avail), tx, p.px(27.5), 13.0, 700, WHITE, 0.99, Anchor::Left, avail + p.px(4.0));
+    }
+}
+
 fn compact_pill(p: &mut Painter, c: &ContainerVisual, f: Frame, d: &Data) {
     use nacre_core::notch::pills::Kind;
     let Some(pv) = &d.pill else { return };
@@ -919,18 +985,22 @@ fn compact_pill(p: &mut Painter, c: &ContainerVisual, f: Frame, d: &Data) {
         Kind::Update => (Sym::ArrowDown, GREEN),
         Kind::Device => {
             let t = pv.title.to_lowercase();
-            let s = if pv.sub.contains(':') || t.contains("disk") || t.contains("usb") || t.contains("drive") {
-                Sym::Folder
+            let (s, col) = if t.contains("pin yếu") || t.contains("low battery") {
+                (Sym::Bolt, [255, 69, 58])
+            } else if t.contains("dùng pin") || t.contains("on battery") || t.contains("rút sạc") {
+                (Sym::Power, ORANGE)
+            } else if pv.sub.contains(':') || t.contains("disk") || t.contains("usb") || t.contains("drive") || t.contains("ổ đĩa") {
+                (Sym::Folder, accent)
             } else if t.contains("mouse") {
-                Sym::Mouse
+                (Sym::Mouse, accent)
             } else if t.contains("keyboard") || t.contains("keyb") {
-                Sym::Keyboard
+                (Sym::Keyboard, accent)
             } else if ["buds", "airpods", "headphone", "headset", "earphone", "wh-", "wf-", "jbl", "tws"].iter().any(|k| t.contains(k)) {
-                Sym::Headphones
+                (Sym::Headphones, accent)
             } else {
-                Sym::Bluetooth
+                (Sym::Bluetooth, accent)
             };
-            (s, accent)
+            (s, col)
         }
     };
     let ix = f.x0 + p.px(22.0);
@@ -1095,10 +1165,58 @@ fn todo_tab(p: &mut Painter, c: &ContainerVisual, f: Frame, d: &Data, regions: &
 
 fn compact_charging(p: &mut Painter, c: &ContainerVisual, f: Frame, d: &Data) {
     let cy = f.h / 2.0;
+    let pct = d.battery.map_or(100, |(b, _)| b.min(100));
+    let badge_r = p.px(11.5);
+    let ix = f.x0 + p.px(21.0);
+    let n0 = kids(c);
+    p.rect(c, ix - badge_r - p.px(2.5), cy - badge_r - p.px(2.5), 2.0 * (badge_r + p.px(2.5)), 2.0 * (badge_r + p.px(2.5)), badge_r + p.px(2.5), rgb(GREEN, 56));
+    p.rect(c, ix - badge_r, cy - badge_r, 2.0 * badge_r, 2.0 * badge_r, badge_r, rgb(GREEN, 255));
+    p.sym(c, Sym::Bolt, ix, cy, 13.0, WHITE, 1.0);
+    if let Some(badge_vis) = group_since(c, n0) {
+        let _ = badge_vis.SetCenterPoint(Vector3 { X: ix, Y: cy, Z: 0.0 });
+        let _ = crate::motion::vec3(
+            &p.comp,
+            &badge_vis,
+            "Scale",
+            Vector3 { X: 0.68, Y: 0.68, Z: 1.0 },
+            Vector3 { X: 1.0, Y: 1.0, Z: 1.0 },
+            340,
+        );
+    }
+
+    let label = if pct >= 100 {
+        localized("Fully charged", "Đã sạc đầy")
+    } else {
+        localized("Charging", "Đang sạc pin")
+    };
     let th = p.px(13.0) * 1.3;
-    p.text(c, tr("Mengisi daya"), f.x0 + p.px(16.0), cy - th / 2.0, 12.5, 500, WHITE, 0.85, Anchor::Left, f.w / 2.0);
-    let pct = d.battery.map_or(String::new(), |(b, _)| format!("\u{26A1} {b}%"));
-    p.text(c, &pct, f.x0 + f.w - p.px(16.0), cy - th / 2.0, 13.0, 600, GREEN, 1.0, Anchor::Right, f.w / 2.0);
+    let tx = ix + badge_r + p.px(10.0);
+    p.text(c, label, tx, cy - th / 2.0, 13.0, 600, WHITE, 0.96, Anchor::Left, f.w * 0.48);
+
+    let pct_str = format!("{pct}%");
+    let pw = p.measure(&pct_str, 13.0, 700);
+    let rx = f.x0 + f.w - p.px(16.0);
+    p.text(c, &pct_str, rx, cy - th / 2.0, 13.0, 700, GREEN, 1.0, Anchor::Right, p.px(64.0));
+
+    // Animated liquid-emerald capsule gauge
+    let (bar_w, bar_h) = (p.px(48.0), p.px(10.5));
+    let bar_x = rx - pw - p.px(9.0) - bar_w;
+    let bar_y = cy - bar_h / 2.0;
+    p.rect(c, bar_x, bar_y, bar_w, bar_h, bar_h / 2.0, white(34));
+    let pad = p.px(1.8);
+    let inner_max = (bar_w - 2.0 * pad).max(p.px(4.0));
+    let fill_w = (inner_max * (pct.max(6) as f32 / 100.0)).max(bar_h - 2.0 * pad);
+    if let Some(fill_v) = p.rect(c, bar_x + pad, bar_y + pad, fill_w, bar_h - 2.0 * pad, (bar_h - 2.0 * pad) / 2.0, rgb(GREEN, 255)) {
+        let _ = fill_v.SetCenterPoint(Vector3 { X: 0.0, Y: (bar_h - 2.0 * pad) / 2.0, Z: 0.0 });
+        let _ = crate::motion::vec3(
+            &p.comp,
+            &fill_v,
+            "Scale",
+            Vector3 { X: 0.15, Y: 1.0, Z: 1.0 },
+            Vector3 { X: 1.0, Y: 1.0, Z: 1.0 },
+            520,
+        );
+    }
 }
 
 fn header(p: &mut Painter, c: &ContainerVisual, f: Frame, cur: Tab, d: &Data, regions: &mut Vec<Region>) {
@@ -1127,7 +1245,7 @@ fn header(p: &mut Painter, c: &ContainerVisual, f: Frame, cur: Tab, d: &Data, re
         let lh = p.px(12.0) * 1.3;
         p.text(c, &label, gx - p.px(18.0), cy - lh / 2.0, 12.0, 600, if charging { GREEN } else { WHITE }, 0.7, Anchor::Right, p.px(80.0));
     }
-    page_dots(p, c, f, cur, accent, regions);
+    page_dots(p, c, f, cur, d.prev_tab, accent, regions);
 }
 
 fn play(p: &mut Painter, c: &ContainerVisual, f: Frame, d: &Data, regions: &mut Vec<Region>, live: &mut Live) {

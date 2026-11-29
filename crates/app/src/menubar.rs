@@ -34,6 +34,8 @@ const T_APP: usize = 3;
 const T_FS: usize = 4;
 const T_SIG: usize = 5;
 const T_EDGE: usize = 6;
+const T_PWR: usize = 7;
+const WM_POWERBROADCAST_MSG: u32 = 0x0218;
 const WM_RAIL_EDGE: u32 = WM_APP + 76;
 static RAIL_SMART: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 static RAIL_EDGE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
@@ -82,6 +84,9 @@ struct Bar {
     wifi: Option<bool>,
     wifi_bars: Option<u8>,
     bt: Option<bool>,
+    batt: Option<(u8, bool)>,
+    pwr_retries: u8,
+    _power: sys::PowerWatch,
     radios: Option<radio::Radios>,
     dark_text: bool,
     shadow: bool,
@@ -386,8 +391,9 @@ fn create(comp: &Compositor, slot: Option<usize>) -> windows_core::Result<Box<Ba
     unsafe {
         SetTimer(Some(popup.hwnd), T_CLOCK, time::ms_to_next_minute().max(200), None);
         SetTimer(Some(popup.hwnd), T_STATUS, 60_000, None);
-        SetTimer(Some(popup.hwnd), T_SIG, 4_000, None);
+        SetTimer(Some(popup.hwnd), T_SIG, 2_000, None);
     }
+    let power_watch = sys::register_power_notifications(popup.hwnd);
     let hw = popup.hwnd.0 as isize;
     let radios = radio::spawn(move || unsafe {
         let _ = PostMessageW(Some(HWND(hw as *mut _)), WM_APP + 22, WPARAM(0), LPARAM(0));
@@ -440,6 +446,9 @@ fn create(comp: &Compositor, slot: Option<usize>) -> windows_core::Result<Box<Ba
         wifi: None,
         wifi_bars: nacre_platform::wifi::link().map(|l| l.1),
         bt: None,
+        batt: sys::battery(),
+        pwr_retries: 0,
+        _power: power_watch,
         radios: Some(radios),
         dark_text: false,
         shadow: false,
@@ -762,9 +771,12 @@ impl Bar {
         if self.wifi.is_some() {
             right.push(LItem { id: WIFI, width: icon_w });
         }
-        if let Some((pct, _)) = sys::battery() {
-            let extra = if prefs::get().battery_pct == 2 { self.small_w(&format!("{pct}%"), 12.0, BAR_W) + 5.0 * d } else { 0.0 };
-            right.push(LItem { id: BATT, width: 40.0 * d + extra });
+        self.batt = sys::battery();
+        if let Some((pct, charging)) = self.batt {
+            let mode = prefs::get().battery_pct;
+            let bolt_w = if charging && mode != 0 { 11.0 * d } else { 0.0 };
+            let extra = if mode == 2 { self.small_w(&format!("{pct}%"), 12.0, BAR_W) + 5.0 * d } else { 0.0 };
+            right.push(LItem { id: BATT, width: 40.0 * d + extra + bolt_w });
         }
         let gap = services::notch_on(self.area).map(|(l, r, _)| Gap { left: l as f32, right: r as f32 });
         let (l, r) = lay::layout(self.screen.0 as f32, 6.0 * d, &left, &right, gap);
@@ -979,15 +991,46 @@ impl Bar {
         self.sprite(&layer, &surf, (cx - sw as f32 / 2.0).round(), y, sw as f32, sh as f32, 1.0);
     }
 
+    fn sync_power(&mut self) -> bool {
+        let cur = sys::battery();
+        if cur != self.batt {
+            self.batt = cur;
+            self.relayout();
+            self.render();
+            true
+        } else {
+            false
+        }
+    }
+
+    fn draw_sym_colored(&mut self, sym: nacre_core::symbols::Sym, cx: f32, cy: f32, size: f32, rgb: [u8; 3], op: f32) {
+        let n = (size * self.dpi).round().max(8.0) as u32;
+        let key = format!("symc|{sym:?}|{n}|{rgb:?}");
+        let (surf, w, h) = match self.cache.get(&key).cloned() {
+            Some(v) => v,
+            None => {
+                let raw = nacre_core::symbols::render(sym, n, rgb);
+                let Some((cd, cw, ch)) = nacre_core::symbols::crop_ink(&raw, n, n) else { return };
+                let Ok(s) = self.gfx.surface_from_bgra(cw, ch, &cd) else { return };
+                let v = (s, cw as i32, ch as i32);
+                self.cache.insert(key, v.clone());
+                v
+            }
+        };
+        let layer = self.layer.clone();
+        self.sprite(&layer, &surf, (cx - w as f32 / 2.0).round(), (cy - h as f32 / 2.0).round(), w as f32, h as f32, op);
+    }
+
     fn draw_battery(&mut self, x: f32, w: f32) {
-        let Some((pct, charging)) = sys::battery() else { return };
+        let Some((pct, charging)) = self.batt.or_else(sys::battery) else { return };
         let d = self.dpi;
         let rgb = self.fg();
         let mode = prefs::get().battery_pct;
         let inside = mode == 1;
         let (bw, bh) = if inside { ((29.0 * d).round() as u32, (14.0 * d).round() as u32) } else { ((25.0 * d).round() as u32, (12.0 * d).round() as u32) };
-        let fill = if charging { [52, 199, 89] } else if pct <= 10 { [255, 69, 58] } else { rgb };
-        let key = format!("batt3|{bw}|{bh}|{pct}|{rgb:?}|{fill:?}|{inside}");
+        let green = [48, 209, 88];
+        let fill = if charging { green } else if pct <= 10 { [255, 69, 58] } else { rgb };
+        let key = format!("batt4|{bw}|{bh}|{pct}|{rgb:?}|{fill:?}|{inside}");
         let (surf, sw, sh) = match self.cache.get(&key).cloned() {
             Some(v) => v,
             None => {
@@ -1006,17 +1049,27 @@ impl Bar {
                 v
             }
         };
+        let bolt_w = if charging && mode != 0 { 11.0 * d } else { 0.0 };
         let text_w = if mode == 2 { self.small_w(&format!("{pct}%"), 12.0, BAR_W) + 5.0 * d } else { 0.0 };
-        let bx = (x + text_w + (w - text_w - sw as f32) / 2.0).round();
+        let lead_w = bolt_w + text_w;
+        let bx = (x + lead_w + (w - lead_w - sw as f32) / 2.0).round();
         let by = ((self.h as f32 - sh as f32) / 2.0).round();
+        let cy = self.h as f32 / 2.0;
         let layer = self.layer.clone();
         self.sprite(&layer, &surf, bx, by, sw as f32, sh as f32, 1.0);
-        let cy = self.h as f32 / 2.0;
-        match mode {
-            2 => {
-                self.small_text(&format!("{pct}%"), 12.0, BAR_W, rgb, x + text_w / 2.0, cy, 0.95);
+        if charging {
+            if mode == 0 {
+                let nub = (sw as f32 * 0.06).max(1.5);
+                let body_cx = bx + (sw as f32 - nub) / 2.0;
+                self.draw_sym_colored(nacre_core::symbols::Sym::Bolt, body_cx, cy, 10.5, [255, 255, 255], 1.0);
+            } else {
+                let bolt_rgb = if self.dark_text { [24, 168, 64] } else { green };
+                self.draw_sym_colored(nacre_core::symbols::Sym::Bolt, x + 5.5 * d, cy, 11.5, bolt_rgb, 1.0);
             }
-            _ => {}
+        }
+        if mode == 2 {
+            let text_rgb = if charging && !self.dark_text { green } else { rgb };
+            self.small_text(&format!("{pct}%"), 12.0, BAR_W, text_rgb, x + bolt_w + text_w / 2.0, cy, 0.96);
         }
     }
 
@@ -1589,11 +1642,32 @@ unsafe extern "system" fn bar_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM)
             });
             LRESULT(0)
         }
+        WM_POWERBROADCAST_MSG => {
+            with_bar_at(hwnd, |b| {
+                b.sync_power();
+                b.pwr_retries = 4;
+                SetTimer(Some(hwnd), T_PWR, 350, None);
+            });
+            DefWindowProcW(hwnd, msg, wp, lp)
+        }
+        WM_TIMER if wp.0 == T_PWR => {
+            with_bar_at(hwnd, |b| {
+                b.sync_power();
+                b.pwr_retries = b.pwr_retries.saturating_sub(1);
+                if b.pwr_retries == 0 {
+                    let _ = KillTimer(Some(hwnd), T_PWR);
+                }
+            });
+            LRESULT(0)
+        }
         WM_TIMER if wp.0 == T_SIG => {
             with_bar_at(hwnd, |b| {
                 let v = nacre_platform::wifi::link().map(|l| l.1);
-                if v != b.wifi_bars {
+                let sig_changed = v != b.wifi_bars;
+                if sig_changed {
                     b.wifi_bars = v;
+                }
+                if !b.sync_power() && sig_changed {
                     b.render();
                 }
             });

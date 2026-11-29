@@ -579,6 +579,7 @@ pub struct Settings {
     pub meeting_companion: bool,
     pub mascot_enabled: bool,
     pub mascot_interval: u8,
+    pub win_notifications: bool,
 }
 
 impl Default for Settings {
@@ -661,7 +662,7 @@ impl Default for Settings {
             update_check: true,
             notch_glow: true,
             pill_devices: true,
-            pill_notices: false,
+            pill_notices: true,
             pill_reminders: true,
             todo_hotkey: true,
             deck_screen: Screen::Primary,
@@ -683,6 +684,7 @@ impl Default for Settings {
             accent_rgb: None,
             mascot_enabled: true,
             mascot_interval: crate::notch::mascot::DEFAULT_INTERVAL_MIN,
+            win_notifications: true,
         }
     }
 }
@@ -942,6 +944,7 @@ impl Settings {
                         s.mascot_interval = crate::notch::mascot::snap_interval(n.clamp(1, 60) as u8);
                     }
                 }
+                "win_notifications" => s.win_notifications = parse_bool(v).unwrap_or(s.win_notifications),
                 "autostart" => {
                     if let Some(b) = parse_bool(v) {
                         s.autostart = b;
@@ -961,7 +964,7 @@ impl Settings {
 
     pub fn serialize(&self) -> String {
         format!(
-            "# BreezeOS settings\ntakeover={}\ndock={}\nnotch={}\nblur={}\nstyle={}\ntransparency={}\ntheme={}\nlang={}\ndock_material={}\ndock_round={}\nnotch_material={}\nnotch_round={}\nautostart={}\ndock_size={}\ndock_gap={}\ndock_zoom={}\ndock_margin={}\nanim={}\nrefraction={}\ndock_enabled={}\nnotch_enabled={}\nnotch_hover_open={}\nwin_shadow={}\nmenubar={}\nclock_24h={}\nmenubar_glass={}\nhot_tl={}\nhot_tr={}\nhot_bl={}\nhot_br={}\nstage={}\nswitcher={}\nstage_right={}\nstage_size={}\nstage_gap={}\nstage_count={}\nstage_speed={}\nstage_desktop_click={}\nstage_media={}\nstage_icons={}\nstage_titles={}\nhide_desktop_icons={}\nmenubar_style={}\ndock_plates={}\nover_fullscreen={}\nclipboard_history={}\nicon_style={}\nicon_tint={}\naccent={}\nmac_shortcuts={}\ndownloads_stack={}\nrecent_apps={}\ndock_preview={}\nsearch_hotkey={}\nicon_pack={}\nmenubar_material={}\nicon_variant={}\nmin_effect={}\nnotch_idle={}\ngreet_name={}\ngreet_text={}\nlyrics_compact={}\nlyrics_online={}\nnotch_downloads={}\nnotch_send={}\nui_scale={}\nnotch_island={}\nwidget_style={}\nbattery_pct={}\nrail={}\nnotch_scale={}\nnotch_height={}\nrail_scale={}\nisland_gap={}\nupdate_check={}\nnotch_glow={}\npill_devices={}\npill_notices={}\npill_reminders={}\ntodo_hotkey={}\ndeck_screen={}\nrail_screen={}\nnotch_screen={}\nwidget_screen={}\npreset={}\nvisualizer={}\nfont={}\nreduce_motion={}\nfocus_cat={}\nfocus_mins={}\nbreak_mins={}\nfocus_name={}\nmeeting_companion={}\ncapsule={}\ncapsule_layout={}\ncapsule_decor={}\naccent_rgb={}\ndock_reveal={}\nrail_reveal={}\nnotch_reveal={}\nmascot_enabled={}\nmascot_interval={}\n",
+            "# BreezeOS settings\ntakeover={}\ndock={}\nnotch={}\nblur={}\nstyle={}\ntransparency={}\ntheme={}\nlang={}\ndock_material={}\ndock_round={}\nnotch_material={}\nnotch_round={}\nautostart={}\ndock_size={}\ndock_gap={}\ndock_zoom={}\ndock_margin={}\nanim={}\nrefraction={}\ndock_enabled={}\nnotch_enabled={}\nnotch_hover_open={}\nwin_shadow={}\nmenubar={}\nclock_24h={}\nmenubar_glass={}\nhot_tl={}\nhot_tr={}\nhot_bl={}\nhot_br={}\nstage={}\nswitcher={}\nstage_right={}\nstage_size={}\nstage_gap={}\nstage_count={}\nstage_speed={}\nstage_desktop_click={}\nstage_media={}\nstage_icons={}\nstage_titles={}\nhide_desktop_icons={}\nmenubar_style={}\ndock_plates={}\nover_fullscreen={}\nclipboard_history={}\nicon_style={}\nicon_tint={}\naccent={}\nmac_shortcuts={}\ndownloads_stack={}\nrecent_apps={}\ndock_preview={}\nsearch_hotkey={}\nicon_pack={}\nmenubar_material={}\nicon_variant={}\nmin_effect={}\nnotch_idle={}\ngreet_name={}\ngreet_text={}\nlyrics_compact={}\nlyrics_online={}\nnotch_downloads={}\nnotch_send={}\nui_scale={}\nnotch_island={}\nwidget_style={}\nbattery_pct={}\nrail={}\nnotch_scale={}\nnotch_height={}\nrail_scale={}\nisland_gap={}\nupdate_check={}\nnotch_glow={}\npill_devices={}\npill_notices={}\npill_reminders={}\ntodo_hotkey={}\ndeck_screen={}\nrail_screen={}\nnotch_screen={}\nwidget_screen={}\npreset={}\nvisualizer={}\nfont={}\nreduce_motion={}\nfocus_cat={}\nfocus_mins={}\nbreak_mins={}\nfocus_name={}\nmeeting_companion={}\ncapsule={}\ncapsule_layout={}\ncapsule_decor={}\naccent_rgb={}\ndock_reveal={}\nrail_reveal={}\nnotch_reveal={}\nmascot_enabled={}\nmascot_interval={}\nwin_notifications={}\n",
             self.takeover,
             self.dock.key(),
             self.notch.key(),
@@ -1063,7 +1066,8 @@ impl Settings {
             self.rail_reveal.key(),
             self.notch_reveal.key(),
             self.mascot_enabled,
-            self.mascot_interval
+            self.mascot_interval,
+            self.win_notifications
         )
     }
 }
@@ -1406,9 +1410,9 @@ menubar_material=true
         assert_eq!((sep.notch_scale, sep.notch_height, sep.rail_scale), (150, 85, 135));
         assert_eq!((Settings::default().rail, Settings::default().notch_scale, Settings::default().notch_height, Settings::default().rail_scale, Settings::default().island_gap), (Behavior::Fixed, 100, 100, 100, 7));
         let d = Settings::default();
-        assert_eq!((d.update_check, d.notch_glow, d.pill_devices, d.pill_notices, d.pill_reminders, d.todo_hotkey), (true, true, true, false, true, true));
-        let f = Settings::parse(&Settings::parse("update_check=0\nnotch_glow=0\npill_devices=0\npill_notices=1\npill_reminders=0\ntodo_hotkey=0\n").serialize());
-        assert_eq!((f.update_check, f.notch_glow, f.pill_devices, f.pill_notices, f.pill_reminders, f.todo_hotkey), (false, false, false, true, false, false));
+        assert_eq!((d.update_check, d.notch_glow, d.pill_devices, d.pill_notices, d.pill_reminders, d.todo_hotkey, d.win_notifications), (true, true, true, true, true, true, true));
+        let f = Settings::parse(&Settings::parse("update_check=0\nnotch_glow=0\npill_devices=0\npill_notices=0\npill_reminders=0\ntodo_hotkey=0\nwin_notifications=0\n").serialize());
+        assert_eq!((f.update_check, f.notch_glow, f.pill_devices, f.pill_notices, f.pill_reminders, f.todo_hotkey, f.win_notifications), (false, false, false, false, false, false, false));
     }
 
     #[test]

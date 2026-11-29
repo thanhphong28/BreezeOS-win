@@ -12,6 +12,7 @@ pub struct Pill {
     pub id: u64,
     pub kind: Kind,
     pub key: String,
+    pub app: String,
     pub title: String,
     pub sub: String,
     pub until_ms: Option<i64>,
@@ -25,15 +26,29 @@ pub struct Queue {
 }
 
 pub const DEVICE_MS: i64 = 4_000;
-pub const NOTICE_MS: i64 = 6_000;
+pub const NOTICE_MS: i64 = 6_200;
 pub const UPDATE_MS: i64 = 9_000;
 
 impl Queue {
     pub fn push(&mut self, kind: Kind, key: &str, title: &str, sub: &str, now_ms: i64, linger_ms: Option<i64>) -> u64 {
+        self.push_with_app(kind, key, "", title, sub, now_ms, linger_ms)
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub fn push_with_app(&mut self, kind: Kind, key: &str, app: &str, title: &str, sub: &str, now_ms: i64, linger_ms: Option<i64>) -> u64 {
         self.items.retain(|p| p.key != key);
         self.next += 1;
         let id = self.next;
-        self.items.push(Pill { id, kind, key: key.to_string(), title: title.to_string(), sub: sub.to_string(), until_ms: linger_ms.map(|l| now_ms + l), at_ms: now_ms });
+        self.items.push(Pill {
+            id,
+            kind,
+            key: key.to_string(),
+            app: app.to_string(),
+            title: title.to_string(),
+            sub: sub.to_string(),
+            until_ms: linger_ms.map(|l| now_ms + l),
+            at_ms: now_ms,
+        });
         if self.items.len() > 12 {
             let oldest = self.items.iter().enumerate().filter(|(_, p)| p.kind != Kind::Reminder).min_by_key(|(_, p)| p.at_ms).map(|(i, _)| i);
             if let Some(i) = oldest {

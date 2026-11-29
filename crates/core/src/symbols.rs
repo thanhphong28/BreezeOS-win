@@ -45,6 +45,8 @@ pub enum Sym {
     ArrowDown,
     Check,
     ArrowUp,
+    Bolt,
+    Bell,
 }
 
 pub fn for_command(id: usize) -> Option<Sym> {
@@ -338,6 +340,28 @@ fn shape(sym: Sym, p: P) -> bool {
             let card_a = rrect(p, (0.11, 0.5), (0.055, 0.19), 0.04) <= 0.0;
             panel || card_a
         }
+        Sym::Bolt => {
+            poly(
+                p,
+                &[
+                    (0.57, 0.07),
+                    (0.23, 0.53),
+                    (0.47, 0.53),
+                    (0.41, 0.93),
+                    (0.77, 0.45),
+                    (0.53, 0.45),
+                ],
+            ) - 0.015
+                <= 0.0
+        }
+        Sym::Bell => {
+            let dome = circle(p, (0.5, 0.43), 0.25) <= 0.0 && p.1 <= 0.66;
+            let skirt = poly(p, &[(0.25, 0.43), (0.75, 0.43), (0.83, 0.70), (0.17, 0.70)]) <= 0.0;
+            let brim = rrect(p, (0.5, 0.70), (0.35, 0.045), 0.045) <= 0.0;
+            let top_nub = circle(p, (0.5, 0.15), 0.055) <= 0.0;
+            let clapper = circle(p, (0.5, 0.82), 0.085) <= 0.0 && p.1 >= 0.75;
+            dome || skirt || brim || top_nub || clapper
+        }
     }
 }
 
@@ -384,7 +408,7 @@ mod tests {
     fn menu_symbols_draw_and_command_map() {
         assert_eq!(for_command(111), Some(Sym::Restart));
         assert_eq!(for_command(999), None);
-        for s in [Sym::Info, Sym::Gear, Sym::Bag, Sym::Grid, Sym::Windows, Sym::XCircle, Sym::Moon, Sym::Restart, Sym::Power, Sym::Lock, Sym::EyeSlash, Sym::Speaker, Sym::SpeakerWave, Sym::SpeakerLow, Sym::SpeakerMid, Sym::SpeakerMute, Sym::Sun, Sym::SunSmall, Sym::Bluetooth, Sym::Play, Sym::Pause, Sym::Backward, Sym::Forward, Sym::Plus, Sym::Minus, Sym::Calendar, Sym::Note, Sym::Stopwatch, Sym::Clock, Sym::Tray, Sym::Folder, Sym::Wifi1, Sym::Wifi2, Sym::ChevronRight, Sym::ChevronDown, Sym::Headphones, Sym::Keyboard, Sym::Mouse, Sym::ArrowDown, Sym::Check, Sym::ArrowUp] {
+        for s in [Sym::Info, Sym::Gear, Sym::Bag, Sym::Grid, Sym::Windows, Sym::XCircle, Sym::Moon, Sym::Restart, Sym::Power, Sym::Lock, Sym::EyeSlash, Sym::Speaker, Sym::SpeakerWave, Sym::SpeakerLow, Sym::SpeakerMid, Sym::SpeakerMute, Sym::Sun, Sym::SunSmall, Sym::Bluetooth, Sym::Play, Sym::Pause, Sym::Backward, Sym::Forward, Sym::Plus, Sym::Minus, Sym::Calendar, Sym::Note, Sym::Stopwatch, Sym::Clock, Sym::Tray, Sym::Folder, Sym::Wifi1, Sym::Wifi2, Sym::ChevronRight, Sym::ChevronDown, Sym::Headphones, Sym::Keyboard, Sym::Mouse, Sym::ArrowDown, Sym::Check, Sym::ArrowUp, Sym::Bolt, Sym::Bell] {
             let b = render(s, 40, [255, 255, 255]);
             let filled = b.chunks_exact(4).filter(|p| p[3] > 128).count();
             assert!(filled > 40 && filled < 40 * 40 * 3 / 4, "{s:?} terisi {filled}");

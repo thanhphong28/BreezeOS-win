@@ -1,7 +1,53 @@
-use windows::core::w;
+use std::sync::atomic::{AtomicU8, Ordering};
+use windows::core::{w, GUID};
+use windows::Win32::Foundation::HWND;
 use windows::Win32::System::Power::{GetSystemPowerStatus, SYSTEM_POWER_STATUS};
 use windows::Win32::System::Registry::{RegGetValueW, HKEY_CURRENT_USER, RRF_RT_REG_DWORD};
 use windows::Win32::UI::WindowsAndMessaging::{GetSystemMetrics, SM_REMOTESESSION};
+
+#[link(name = "user32")]
+extern "system" {
+    fn RegisterPowerSettingNotification(recipient: isize, guid: *const GUID, flags: u32) -> isize;
+    fn UnregisterPowerSettingNotification(handle: isize) -> i32;
+}
+
+const GUID_ACDC_POWER_SOURCE: GUID = GUID::from_u128(0x5d3e9a59_e9d5_4b00_a6bd_ff34ff516548);
+const GUID_BATTERY_PERCENTAGE_REMAINING: GUID = GUID::from_u128(0xa7ad8041_b45a_4cae_87a3_eecbb468a9e1);
+const GUID_POWERSCHEME_PERSONALITY: GUID = GUID::from_u128(0x245d8541_3943_4422_b025_13a784f679b7);
+
+pub struct PowerWatch {
+    handles: [isize; 3],
+}
+
+impl Drop for PowerWatch {
+    fn drop(&mut self) {
+        for h in self.handles {
+            if h != 0 {
+                unsafe {
+                    let _ = UnregisterPowerSettingNotification(h);
+                }
+            }
+        }
+    }
+}
+
+/// Subscribes `hwnd` to Modern Standby (`S0 Low Power Idle`) AC/DC source, battery percentage,
+/// and power personality broadcasts (`WM_POWERBROADCAST` / `PBT_POWERSETTINGCHANGE`).
+pub fn register_power_notifications(hwnd: HWND) -> PowerWatch {
+    let raw = hwnd.0 as isize;
+    if raw == 0 {
+        return PowerWatch { handles: [0; 3] };
+    }
+    unsafe {
+        PowerWatch {
+            handles: [
+                RegisterPowerSettingNotification(raw, &GUID_ACDC_POWER_SOURCE, 0),
+                RegisterPowerSettingNotification(raw, &GUID_BATTERY_PERCENTAGE_REMAINING, 0),
+                RegisterPowerSettingNotification(raw, &GUID_POWERSCHEME_PERSONALITY, 0),
+            ],
+        }
+    }
+}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Conditions {
@@ -40,16 +86,49 @@ fn fake_battery() -> Option<(u8, bool)> {
     Some((base.saturating_sub(drop), false))
 }
 
+static LAST_BATT_PCT: AtomicU8 = AtomicU8::new(255);
+static LAST_BATT_CHG: AtomicU8 = AtomicU8::new(255);
+
+/// Pure decoder for Win32 `SYSTEM_POWER_STATUS` handling transient Embedded Controller (`0xFF`)
+/// states during AC/DC switching on Windows 11 laptops.
+pub fn decode_power_status(ac_line: u8, flag: u8, pct: u8, prev_pct: Option<u8>, prev_chg: Option<bool>) -> Option<(u8, bool)> {
+    // True desktop "no system battery" sets bit 128 (`0x80`), whereas `0xFF` (`255`) means
+    // "unknown / EC transitioning" and also has bit 128 set — never confuse `0xFF` with desktop!
+    if flag != 255 && (flag & 128 != 0) {
+        return None;
+    }
+    let resolved_pct = if pct <= 100 { pct } else { prev_pct? };
+    let charging = if ac_line == 1 || (flag != 255 && (flag & 8 != 0)) {
+        true
+    } else if ac_line == 0 {
+        false
+    } else {
+        prev_chg.unwrap_or(false)
+    };
+    Some((resolved_pct, charging))
+}
+
 pub fn battery() -> Option<(u8, bool)> {
     if let Some(f) = fake_battery() {
         return Some(f);
     }
     let mut ps = SYSTEM_POWER_STATUS::default();
     unsafe { GetSystemPowerStatus(&mut ps).ok()? };
-    if ps.BatteryFlag & 128 != 0 || ps.BatteryLifePercent > 100 {
-        return None;
+    let prev_pct = match LAST_BATT_PCT.load(Ordering::Relaxed) {
+        p if p <= 100 => Some(p),
+        _ => None,
+    };
+    let prev_chg = match LAST_BATT_CHG.load(Ordering::Relaxed) {
+        0 => Some(false),
+        1 => Some(true),
+        _ => None,
+    };
+    let res = decode_power_status(ps.ACLineStatus, ps.BatteryFlag, ps.BatteryLifePercent, prev_pct, prev_chg);
+    if let Some((p, c)) = res {
+        LAST_BATT_PCT.store(p, Ordering::Relaxed);
+        LAST_BATT_CHG.store(u8::from(c), Ordering::Relaxed);
     }
-    Some((ps.BatteryLifePercent, ps.BatteryFlag & 8 != 0 || ps.ACLineStatus == 1))
+    res
 }
 
 pub fn accent_color() -> Option<[u8; 3]> {
@@ -155,4 +234,20 @@ pub fn trim_later(ms: u64) {
             trim_memory();
         }
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::decode_power_status;
+
+    #[test]
+    fn handles_ec_unknown_transition_and_ac_line_charging() {
+        // AC online immediately marks charging even before BatteryFlag bit 8 flips
+        assert_eq!(decode_power_status(1, 0, 42, None, None), Some((42, true)));
+        // BatteryFlag 0xFF (unknown during EC plug/unplug transition) preserves last known pct instead of returning None
+        assert_eq!(decode_power_status(1, 255, 255, Some(42), Some(false)), Some((42, true)));
+        assert_eq!(decode_power_status(0, 255, 255, Some(42), Some(true)), Some((42, false)));
+        // True desktop PC (flag = 128, not 255) returns None
+        assert_eq!(decode_power_status(1, 128, 255, Some(42), Some(true)), None);
+    }
 }

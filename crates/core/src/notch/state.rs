@@ -68,13 +68,14 @@ pub fn step(mode: Mode, ev: Event, open_on: OpenOn, hovering: bool) -> Mode {
 pub enum Activity {
     TimerEnding,
     Download,
+    Charging,
+    Notice,
     Pill,
     Meeting,
     Mascot,
     Player,
     Lyrics,
     Music,
-    Charging,
     Timer,
     Shelf,
     Glance,
@@ -93,6 +94,7 @@ pub struct Live {
     pub glance: bool,
     pub download: bool,
     pub wide_music: bool,
+    pub notice: bool,
     pub pill: bool,
     pub meeting: bool,
     pub glance_pair: bool,
@@ -105,6 +107,12 @@ pub fn activity(l: &Live) -> Option<Activity> {
     }
     if l.download {
         return Some(Activity::Download);
+    }
+    if l.charging_fresh {
+        return Some(Activity::Charging);
+    }
+    if l.notice {
+        return Some(Activity::Notice);
     }
     if l.pill {
         return Some(Activity::Pill);
@@ -123,9 +131,6 @@ pub fn activity(l: &Live) -> Option<Activity> {
     }
     if l.media {
         return Some(Activity::Music);
-    }
-    if l.charging_fresh {
-        return Some(Activity::Charging);
     }
     if l.timer_left_s.is_some() {
         return Some(Activity::Timer);
@@ -189,6 +194,8 @@ pub fn size(l: Look, dpi: f32) -> Size {
         View::Compact(Activity::Glance) => (220.0, 30.0, 15.0),
         View::Compact(Activity::GlancePair) => (300.0, 30.0, 15.0),
         View::Compact(Activity::Download) => (300.0, 36.0, 18.0),
+        View::Compact(Activity::Charging) => (336.0, 38.0, 19.0),
+        View::Compact(Activity::Notice) => (392.0, 58.0, 22.0),
         View::Compact(Activity::Pill) => (330.0, 36.0, 18.0),
         View::Compact(Activity::Player) => (540.0, 100.0, 30.0),
         View::Compact(_) => (292.0, 30.0, 15.0),
@@ -237,9 +244,130 @@ pub mod motion {
     pub const CONTENT_RISE_DP: f32 = 6.0;
     pub const CLOSE_FADE_MS: u32 = 90;
     pub const SWAP_FADE_MS: u32 = 120;
+    pub const TAB_SLIDE_MS: u32 = 210;
+    pub const TAB_SLIDE_DP: f32 = 26.0;
     pub const LYRIC_SWAP_MS: u32 = 220;
     pub const LYRIC_RISE_DP: f32 = 8.0;
     pub const LEAVE_GRACE_MS: u32 = 260;
+}
+
+/// Computes visual slide direction (`+1` = next/rightward tab, `-1` = previous/leftward tab)
+/// between two tabs in `Tab::ALL`.
+pub fn tab_step_dir(from: Tab, to: Tab) -> i8 {
+    if from == to {
+        return 0;
+    }
+    let fi = Tab::ALL.iter().position(|t| *t == from).unwrap_or(0);
+    let ti = Tab::ALL.iter().position(|t| *t == to).unwrap_or(0);
+    let n = Tab::ALL.len();
+    if (fi + 1) % n == ti {
+        1
+    } else if (ti + 1) % n == fi {
+        -1
+    } else if ti > fi {
+        1
+    } else {
+        -1
+    }
+}
+
+/// Precision Touchpad 2-finger swipe & mouse wheel gesture recognizer for switching Notch tabs.
+/// Filters high-frequency touchpad inertia tails and diagonal axis crosstalk so each 2-finger
+/// swipe cleanly advances exactly one tab without overshooting or flickering.
+#[derive(Clone, Copy, Debug)]
+pub struct TabSwipe {
+    accum: i32,
+    coast_dir: i32,
+    last_mag: i32,
+    last_ms: i64,
+    step_ms: i64,
+    last_h_ms: i64,
+}
+
+impl Default for TabSwipe {
+    fn default() -> Self {
+        Self {
+            accum: 0,
+            coast_dir: 0,
+            last_mag: 0,
+            last_ms: -10_000,
+            step_ms: -10_000,
+            last_h_ms: -10_000,
+        }
+    }
+}
+
+impl TabSwipe {
+    pub const THRESHOLD: i32 = 48;
+    pub const STREAM_GAP_MS: i64 = 130;
+
+    pub fn reset(&mut self) {
+        *self = Self::default();
+    }
+
+    pub fn feed(&mut self, delta: i16, horizontal: bool, now_ms: i64) -> i32 {
+        if delta == 0 {
+            return 0;
+        }
+        if horizontal {
+            self.last_h_ms = now_ms;
+        } else if now_ms.saturating_sub(self.last_h_ms) < 220 && (delta as i32).abs() < 90 {
+            // Suppress accidental vertical component during a 2-finger horizontal swipe
+            return 0;
+        }
+
+        // Positive `v` = next tab (`+1`), negative `v` = previous tab (`-1`).
+        // WM_MOUSEHWHEEL: positive delta = scroll right (2-finger swipe left) -> next tab.
+        // WM_MOUSEWHEEL: negative delta = scroll down -> next tab.
+        let v = if horizontal { delta as i32 } else { -(delta as i32) };
+        let sign = v.signum();
+        let mag = v.abs();
+
+        if now_ms.saturating_sub(self.last_ms) > Self::STREAM_GAP_MS {
+            self.accum = 0;
+            self.coast_dir = 0;
+            self.last_mag = 0;
+        }
+
+        if self.coast_dir != 0 {
+            if sign != self.coast_dir {
+                // Instant direction reversal unlocks immediately
+                self.coast_dir = 0;
+                self.accum = 0;
+                self.last_mag = 0;
+            } else {
+                let dt_step = now_ms.saturating_sub(self.step_ms);
+                let discrete_wheel = mag >= 120 && (mag % 120 == 0) && dt_step >= 55;
+                let fresh_flick = mag > self.last_mag + 6 && dt_step >= 145;
+                if discrete_wheel || fresh_flick {
+                    self.coast_dir = 0;
+                    self.accum = 0;
+                } else {
+                    self.last_ms = now_ms;
+                    self.last_mag = mag;
+                    return 0;
+                }
+            }
+        }
+
+        if self.accum != 0 && self.accum.signum() != sign {
+            self.accum = 0;
+        }
+
+        self.accum += v;
+        self.last_ms = now_ms;
+        self.last_mag = mag;
+
+        if self.accum.abs() >= Self::THRESHOLD {
+            let dir = self.accum.signum();
+            self.accum = 0;
+            self.coast_dir = dir;
+            self.step_ms = now_ms;
+            dir
+        } else {
+            0
+        }
+    }
 }
 
 #[cfg(test)]
@@ -283,13 +411,16 @@ mod tests {
 
     #[test]
     fn activity_priority() {
-        let base = Live { media: true, playing: true, lyric_line: true, lyrics_on: true, timer_left_s: Some(30), charging_fresh: true, shelf: 2, glance: true, download: true, wide_music: false, pill: false, meeting: false, glance_pair: false, mascot: false };
+        let base = Live { media: true, playing: true, lyric_line: true, lyrics_on: true, timer_left_s: Some(30), charging_fresh: true, shelf: 2, glance: true, download: true, wide_music: false, notice: false, pill: false, meeting: false, glance_pair: false, mascot: false };
         assert_eq!(activity(&base), Some(Activity::TimerEnding));
         assert_eq!(activity(&Live { timer_left_s: Some(300), ..base }), Some(Activity::Download), "unduhan di atas lirik dan musik");
-        let l = Live { timer_left_s: Some(300), download: false, ..base };
+        let after_dl = Live { timer_left_s: Some(300), download: false, ..base };
+        assert_eq!(activity(&after_dl), Some(Activity::Charging), "charging_fresh tampil segera di atas media");
+        let l = Live { charging_fresh: false, ..after_dl };
+        assert_eq!(activity(&Live { notice: true, pill: true, ..l }), Some(Activity::Notice), "notifikasi Windows di atas musik dan pill biasa");
         assert_eq!(activity(&Live { wide_music: true, ..l }), Some(Activity::Player), "lebar menggantikan lirik/musik ringkas");
         assert_eq!(activity(&Live { wide_music: true, playing: false, ..l }), Some(Activity::Player), "dijeda: tetap tampil");
-        assert_eq!(activity(&Live { wide_music: true, media: false, playing: false, charging_fresh: false, timer_left_s: None, shelf: 0, glance: false, ..l }), None, "tanpa lagu: notch kosong");
+        assert_eq!(activity(&Live { wide_music: true, media: false, playing: false, timer_left_s: None, shelf: 0, glance: false, ..l }), None, "tanpa lagu: notch kosong");
         assert_eq!(activity(&Live { wide_music: true, download: true, ..l }), Some(Activity::Download));
         assert_eq!(activity(&Live { pill: true, ..l }), Some(Activity::Pill), "pill di atas musik, di bawah unduhan");
         assert_eq!(activity(&Live { pill: true, download: true, ..l }), Some(Activity::Download));
@@ -297,10 +428,10 @@ mod tests {
         assert_eq!(activity(&Live { lyrics_on: false, ..l }), Some(Activity::Music));
         assert_eq!(activity(&Live { playing: false, ..l }), Some(Activity::Music), "dijeda: lirik ringkas tidak tampil");
         let no_media = Live { media: false, playing: false, ..l };
-        assert_eq!(activity(&no_media), Some(Activity::Charging));
-        assert_eq!(activity(&Live { charging_fresh: false, ..no_media }), Some(Activity::Timer));
-        assert_eq!(activity(&Live { charging_fresh: false, timer_left_s: None, ..no_media }), Some(Activity::Shelf));
-        let idle = Live { charging_fresh: false, timer_left_s: None, shelf: 0, ..no_media };
+        assert_eq!(activity(&Live { charging_fresh: true, ..no_media }), Some(Activity::Charging));
+        assert_eq!(activity(&no_media), Some(Activity::Timer));
+        assert_eq!(activity(&Live { timer_left_s: None, ..no_media }), Some(Activity::Shelf));
+        let idle = Live { timer_left_s: None, shelf: 0, ..no_media };
         assert_eq!(activity(&idle), Some(Activity::Glance), "sapaan & info hanya bila tidak ada apa-apa lagi");
         assert_eq!(activity(&Live { glance: false, ..idle }), None);
         assert_eq!(activity(&Live { glance_pair: true, ..idle }), Some(Activity::GlancePair));
@@ -360,5 +491,43 @@ mod tests {
         assert_eq!(activity(&Live { meeting: false, mascot: true, ..l }), Some(Activity::Mascot));
         let m = size(look(Mode::Rest, Some(Activity::Mascot)), 1.0);
         assert_eq!((m.w, m.h, m.radius), (198.0, 40.0, 19.0));
+    }
+
+    #[test]
+    fn touchpad_swipe_steps_cleanly_absorbs_inertia_and_unlocks_on_reverse() {
+        let mut s = TabSwipe::default();
+        // Smooth 2-finger horizontal swipe stream + long decaying inertia tail -> exactly 1 step!
+        let packets = [12i16, 18, 22, 20, 16, 14, 12, 10, 8, 6, 5, 4, 3, 2, 1];
+        let mut steps = Vec::new();
+        let mut t = 100i64;
+        for d in packets {
+            let r = s.feed(d, true, t);
+            if r != 0 {
+                steps.push(r);
+            }
+            t += 12;
+        }
+        assert_eq!(steps, vec![1], "one 2-finger swipe with inertia tail must advance exactly 1 tab");
+
+        // Immediate reverse swipe without waiting unlocks right away
+        assert_eq!(s.feed(-26, true, t + 16), 0);
+        assert_eq!(s.feed(-26, true, t + 28), -1);
+
+        // Stray vertical micro-scroll during horizontal swipe is ignored
+        assert_eq!(s.feed(-40, false, t + 40), 0);
+
+        // After finger pause (>130 ms), another swipe in the same direction steps cleanly
+        assert_eq!(s.feed(-30, true, t + 220), 0);
+        assert_eq!(s.feed(-24, true, t + 232), -1);
+
+        // Discrete 120-delta physical mouse wheel clicks step once per notch
+        let mut w = TabSwipe::default();
+        assert_eq!(w.feed(-120, false, 1000), 1);
+        assert_eq!(w.feed(-120, false, 1080), 1);
+        assert_eq!(w.feed(120, false, 1160), -1);
+
+        assert_eq!(tab_step_dir(Tab::Play, Tab::Shelf), 1);
+        assert_eq!(tab_step_dir(Tab::Todo, Tab::Play), 1);
+        assert_eq!(tab_step_dir(Tab::Play, Tab::Todo), -1);
     }
 }

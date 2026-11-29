@@ -554,6 +554,7 @@ const EN: &[(&str, &str)] = &[
     ("15 mnt", "15 min"),
     ("Uji animasi mascot", "Preview mascot animation"),
     ("Mainkan sekarang", "Play now"),
+    ("Notifikasi Windows di Visor", "Windows notifications in Breeze Notch"),
 ];
 
 const VI: &[(&str, &str)] = &[
@@ -1088,6 +1089,7 @@ const VI: &[(&str, &str)] = &[
     ("15 mnt", "15 phút"),
     ("Uji animasi mascot", "Xem thử hiệu ứng mascot"),
     ("Mainkan sekarang", "Phát ngay"),
+    ("Notifikasi Windows di Visor", "Hiện thông báo Windows trên Breeze Notch"),
 ];
 
 const APP_MENU_VI: &[(&str, &str)] = &[

@@ -243,6 +243,10 @@ impl Painter {
             }
         };
         self.place(parent, &surf, x, cy - h as f32 / 2.0, w as f32, h as f32, 0.95);
+        if charging {
+            let nub = (w as f32 * 0.07).max(1.5);
+            self.sym(parent, Sym::Bolt, x + (w as f32 - nub) / 2.0, cy, 9.5, WHITE, 1.0);
+        }
         w as f32
     }
 

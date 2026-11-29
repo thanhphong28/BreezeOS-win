@@ -82,11 +82,13 @@ const T_TODO: usize = 23;
 const T_CARET: usize = 24;
 const T_MASCOT_NEXT: usize = 25;
 const T_MASCOT_END: usize = 26;
+const T_PWR_SETTLE: usize = 27;
 const WM_TODO_EDIT: u32 = WM_APP + 28;
 const WM_PILLS: u32 = WM_APP + 26;
 const WM_TASKS: u32 = WM_APP + 27;
 const STRIP_DRAG: u32 = WM_APP + 29;
 const WM_DEVICECHANGE_MSG: u32 = 0x0219;
+const WM_MOUSEHWHEEL_MSG: u32 = 0x020E;
 const SEND_IDLE: std::time::Duration = std::time::Duration::from_secs(15 * 60);
 
 struct SendSess {
@@ -202,6 +204,7 @@ const WM_QUICKDONE: u32 = WM_APP + 96;
 const WM_SHOWQR: u32 = WM_APP + 97;
 const WM_SHELFICON: u32 = WM_APP + 98;
 const WM_MASCOT: u32 = WM_APP + 99;
+const WM_NOTIF: u32 = WM_APP + 100;
 
 pub fn trigger_mascot() {
     let list: Vec<isize> = NOTCHES.lock().map(|g| g.clone()).unwrap_or_default();
@@ -463,6 +466,13 @@ pub struct Notch {
     surrogate: Option<u16>,
     todo_draft: String,
     _bt: Option<nacre_platform::devices::Watchers>,
+    _power: nacre_platform::sys::PowerWatch,
+    pwr_retries: u8,
+    notifs: Option<nacre_platform::notifs::Watcher>,
+    notif_icons: std::collections::HashMap<String, CompositionDrawingSurface>,
+    swipe: state::TabSwipe,
+    prev_tab: Option<Tab>,
+    tab_slide_dir: i8,
     mascot_on: bool,
     mascot_mood: Option<nacre_core::notch::mascot::Mood>,
     mascot_seen: u16,
@@ -632,6 +642,13 @@ impl Notch {
                 surrogate: None,
                 todo_draft: String::new(),
                 _bt: None,
+                _power: sys::register_power_notifications(hwnd),
+                pwr_retries: 0,
+                notifs: None,
+                notif_icons: std::collections::HashMap::new(),
+                swipe: state::TabSwipe::default(),
+                prev_tab: None,
+                tab_slide_dir: 0,
                 mascot_on: false,
                 mascot_mood: None,
                 mascot_seen: 0,
@@ -690,6 +707,7 @@ impl Notch {
                 d.publish_notch();
                 d.update_visibility();
                 d.sync_download_watch();
+                d.sync_notif_watch();
                 d.schedule_mascot(true);
             });
             crate::prefs::listen(hwnd);
@@ -712,6 +730,7 @@ impl Notch {
     fn live(&self) -> Live {
         let running = self.timer.phase == Phase::Running;
         let n_glance = self.glance_active().len();
+        let cur_pill = self.pills.current(self.now_ms());
         Live {
             media: self.has_media,
             playing: self.playing,
@@ -723,7 +742,8 @@ impl Notch {
             glance: crate::prefs::get().notch_idle == 0 && n_glance > 0,
             download: (crate::prefs::get().notch_downloads && (self.dl.is_some() || self.dl_done.is_some())) || self.send_compact().is_some(),
             wide_music: crate::prefs::get().notch_idle == 2,
-            pill: self.pills.current(self.now_ms()).is_some(),
+            notice: cur_pill.is_some_and(|p| p.kind == PillKind::Notice),
+            pill: cur_pill.is_some(),
             meeting: self.meeting.is_some(),
             glance_pair: self.glance_pair(n_glance),
             mascot: self.mascot_on,
@@ -970,6 +990,56 @@ impl Notch {
         }
     }
 
+    fn sync_notif_watch(&mut self) {
+        if self.slot.is_some() {
+            return;
+        }
+        let s = crate::prefs::get();
+        let on = !self.off && s.notch_enabled && s.win_notifications;
+        if on && self.notifs.is_none() {
+            let hw = self.hwnd.0 as isize;
+            self.notifs = Some(nacre_platform::notifs::spawn(move || post(hw, WM_NOTIF)));
+        } else if !on && self.notifs.is_some() {
+            self.notifs = None;
+        }
+    }
+
+    fn on_notifs(&mut self) {
+        let Some(w) = &self.notifs else { return };
+        let s = crate::prefs::get();
+        let now = self.now_ms();
+        let mut changed = false;
+        while let Ok(item) = w.items.try_recv() {
+            if !s.win_notifications || self.off || !s.notch_enabled {
+                continue;
+            }
+            if let Some(bmp) = item.icon {
+                if !self.notif_icons.contains_key(&item.aumid) {
+                    if self.notif_icons.len() >= 40 {
+                        self.notif_icons.clear();
+                    }
+                    if let Ok(surf) = self.paint.gfx.surface_from_bgra(bmp.w, bmp.h, &bmp.bgra) {
+                        self.notif_icons.insert(item.aumid.clone(), surf);
+                    }
+                }
+            }
+            let key = format!("notif:{}", item.aumid);
+            self.pills.push_with_app(
+                PillKind::Notice,
+                &key,
+                &item.app,
+                &item.title,
+                &item.body,
+                now,
+                Some(nacre_core::notch::pills::NOTICE_MS),
+            );
+            changed = true;
+        }
+        if changed {
+            self.sync_pills();
+        }
+    }
+
     fn on_download(&mut self) {
         let Some(w) = &self.dl_watch else { return };
         let mut changed = false;
@@ -1124,6 +1194,18 @@ impl Notch {
         }
         if next != self.mode {
             log::line("notch", &format!("{:?} --{ev:?}--> {next:?}", self.mode));
+            if let (Mode::Open(from), Mode::Open(to)) = (self.mode, next) {
+                if from != to {
+                    self.prev_tab = Some(from);
+                    if self.tab_slide_dir == 0 {
+                        self.tab_slide_dir = state::tab_step_dir(from, to);
+                    }
+                }
+            } else if !matches!(next, Mode::Open(_)) {
+                self.swipe.reset();
+                self.prev_tab = None;
+                self.tab_slide_dir = 0;
+            }
             if matches!(next, Mode::Open(_) | Mode::Drop) && self.mascot_on {
                 self.mascot_on = false;
                 kill(self.hwnd, T_MASCOT_END);
@@ -1171,19 +1253,44 @@ impl Notch {
             self.body.stop_mascot();
         }
         let view_changed = old.view != new.view || first;
+        let tab_swap = matches!((old.view, new.view), (View::Open(a), View::Open(b)) if a != b) && !first;
+        let slide_dir = std::mem::take(&mut self.tab_slide_dir);
         if !matches!(new.view, View::Open(_)) {
             self.cal_sel = 0;
         }
         let springy = (!first).then(|| Self::springs(old, new));
         if view_changed && !first {
             let closing = matches!(old.view, View::Open(_) | View::Drop) && !matches!(new.view, View::Open(_) | View::Drop);
-            self.retire_content(if closing { motion::CLOSE_FADE_MS } else { motion::SWAP_FADE_MS });
+            let fade_ms = if closing {
+                motion::CLOSE_FADE_MS
+            } else if tab_swap {
+                motion::TAB_SLIDE_MS - 25
+            } else {
+                motion::SWAP_FADE_MS
+            };
+            self.retire_content(fade_ms);
+            if tab_swap && crate::prefs::get().anim && !crate::prefs::get().reduce_motion {
+                let shift = (if slide_dir == 0 { 1.0 } else { slide_dir as f32 }) * motion::TAB_SLIDE_DP * self.dpi;
+                if let Ok(g) = self.body.ghost.cast::<CompositionObject>() {
+                    let _ = keyframes(&self.paint.comp, &g, "Offset.X", 0.0, -shift, motion::TAB_SLIDE_MS, 0);
+                }
+            }
         }
         self.apply_size(springy);
         self.render();
         self.sync_glance();
         if view_changed && !first {
-            self.intro(matches!(new.view, View::Open(_) | View::Drop) && !matches!(old.view, View::Open(_) | View::Drop));
+            if tab_swap && crate::prefs::get().anim && !crate::prefs::get().reduce_motion {
+                let shift = (if slide_dir == 0 { 1.0 } else { slide_dir as f32 }) * motion::TAB_SLIDE_DP * self.dpi;
+                let _ = self.body.content.SetScale(Vector3 { X: 1.0, Y: 1.0, Z: 1.0 });
+                let _ = self.body.content.SetOffset(Vector3 { X: 0.0, Y: 0.0, Z: 0.0 });
+                if let Ok(c) = self.body.content.cast::<CompositionObject>() {
+                    let _ = keyframes(&self.paint.comp, &c, "Opacity", 0.0, 1.0, motion::TAB_SLIDE_MS - 25, 0);
+                    let _ = keyframes(&self.paint.comp, &c, "Offset.X", shift, 0.0, motion::TAB_SLIDE_MS, 0);
+                }
+            } else {
+                self.intro(matches!(new.view, View::Open(_) | View::Drop) && !matches!(old.view, View::Open(_) | View::Drop));
+            }
         }
     }
 
@@ -1316,7 +1423,18 @@ impl Notch {
             cal,
             send,
             send_zone: crate::prefs::get().notch_send,
-            pill: self.pills.current(now_ms).map(|p| views::PillView { kind: p.kind, title: p.title.clone(), sub: p.sub.clone(), swatch: p.key.strip_prefix("color:").and_then(nacre_core::clipstack::parse_color) }),
+            pill: self.pills.current(now_ms).map(|p| {
+                let icon = p.key.strip_prefix("notif:").and_then(|k| self.notif_icons.get(k));
+                views::PillView {
+                    kind: p.kind,
+                    app: p.app.clone(),
+                    title: p.title.clone(),
+                    sub: p.sub.clone(),
+                    swatch: p.key.strip_prefix("color:").and_then(nacre_core::clipstack::parse_color),
+                    icon,
+                }
+            }),
+            prev_tab: self.prev_tab.take(),
             todo: if self.mode == Mode::Open(Tab::Todo) { Self::todo_rows() } else { Vec::new() },
             todo_done: if self.mode == Mode::Open(Tab::Todo) { crate::tasks::with(|l| l.tasks.iter().filter(|t| t.done).count()) } else { 0 },
             todo_total: if self.mode == Mode::Open(Tab::Todo) { crate::tasks::with(|l| l.tasks.len()) } else { 0 },
@@ -1585,15 +1703,23 @@ impl Notch {
 
     fn paint_glow(&mut self) {
         let s = crate::prefs::get();
+        let active_vis = self.shown && !self.off && !self.overlap.fullscreen;
+        let charging_aura = self.look.view == View::Compact(state::Activity::Charging) && active_vis && s.anim && !s.reduce_motion;
         let edge = s.capsule_decor == glance::Decor::Edge
             && matches!(self.look.view, View::Compact(state::Activity::Glance | state::Activity::GlancePair))
-            && self.shown
-            && !self.off
-            && !self.overlap.fullscreen;
+            && active_vis;
         let music = self.glow_on();
-        let rgb = if music { Some(self.tint.unwrap_or_else(crate::prefs::accent)) } else { edge.then(crate::prefs::accent) };
+        let rgb = if charging_aura {
+            Some([48, 209, 88])
+        } else if music {
+            Some(self.tint.unwrap_or_else(crate::prefs::accent))
+        } else {
+            edge.then(crate::prefs::accent)
+        };
         self.body.set_aurora(rgb);
-        if edge && !music {
+        if charging_aura {
+            self.body.react([0.62, 0.48, 0.56]);
+        } else if edge && !music {
             self.body.react([0.3, 0.22, 0.3]);
         }
     }
@@ -1783,7 +1909,7 @@ impl Notch {
                 PillMsg::Push { kind, key, title, sub, linger } => {
                     let on = match kind {
                         PillKind::Device => s.pill_devices,
-                        PillKind::Notice => s.pill_notices,
+                        PillKind::Notice => s.win_notifications,
                         PillKind::Reminder => s.pill_reminders,
                         PillKind::Update | PillKind::Info => true,
                     };
@@ -1829,9 +1955,30 @@ impl Notch {
             PillKind::Device => {
                 if let Some(path) = p.key.strip_prefix("drive:") {
                     nacre_platform::launch::open(path);
+                } else if p.key.starts_with("power:") {
+                    nacre_platform::launch::open("ms-settings:batterysaver");
                 }
             }
-            PillKind::Notice | PillKind::Info => {}
+            PillKind::Notice => {
+                let app_lc = p.app.trim().to_lowercase();
+                let mut activated = false;
+                if !app_lc.is_empty() && app_lc != "windows" {
+                    let wins = nacre_platform::wins::enumerate::list(std::process::id());
+                    if let Some(w) = wins.iter().find(|w| {
+                        let wn = w.name.to_lowercase();
+                        let wt = w.title.to_lowercase();
+                        (!wn.is_empty() && (wn == app_lc || wn.contains(&app_lc) || app_lc.contains(&wn)))
+                            || (!wt.is_empty() && wt.contains(&app_lc))
+                    }) {
+                        let _ = nacre_platform::wins::focus::activate(w.hwnd, self.hwnd.0 as isize);
+                        activated = true;
+                    }
+                }
+                if !activated {
+                    nacre_platform::keys::chord(&[nacre_platform::keys::WIN, 0x4E]);
+                }
+            }
+            PillKind::Info => {}
         }
         self.sync_pills();
     }
@@ -1889,7 +2036,7 @@ impl Notch {
     }
 
     fn on_right_click(&mut self, x: f32, y: f32) {
-        if self.look.view == View::Compact(state::Activity::Pill) && !matches!(self.mode, Mode::Open(_)) {
+        if matches!(self.look.view, View::Compact(state::Activity::Pill | state::Activity::Notice)) && !matches!(self.mode, Mode::Open(_)) {
             if let Some(id) = self.pills.current(self.now_ms()).map(|p| p.id) {
                 self.pills.dismiss(id);
                 self.sync_pills();
@@ -1905,6 +2052,9 @@ impl Notch {
     }
 
     fn poll_privacy(&mut self) {
+        if !self.off && sys::battery() != self.battery {
+            self.on_power();
+        }
         if self.shown && !self.off {
             let a = nacre_platform::privacy::active();
             let v = (a.iter().any(|u| !u.camera), a.iter().any(|u| u.camera));
@@ -1913,7 +2063,7 @@ impl Notch {
                 self.render();
             }
         }
-        timer(self.hwnd, T_PRIVACY, 3000);
+        timer(self.hwnd, T_PRIVACY, 2500);
     }
 
     fn on_move(&mut self) {
@@ -1986,7 +2136,7 @@ impl Notch {
     }
 
     fn on_click(&mut self, x: f32, y: f32) {
-        if self.look.view == View::Compact(state::Activity::Pill) && !matches!(self.mode, Mode::Open(_)) {
+        if matches!(self.look.view, View::Compact(state::Activity::Pill | state::Activity::Notice)) && !matches!(self.mode, Mode::Open(_)) {
             self.pill_click();
             return;
         }
@@ -2117,12 +2267,22 @@ impl Notch {
         }
     }
 
-    fn on_wheel(&mut self, delta: i16) {
+    fn on_scroll(&mut self, delta: i16, horizontal: bool) {
+        if self.tracking {
+            kill(self.hwnd, T_LEAVE);
+        }
         if let Mode::Open(cur) = self.mode {
-            let i = Tab::ALL.iter().position(|t| *t == cur).unwrap_or(0) as i32;
-            let n = Tab::ALL.len() as i32;
-            let next = Tab::ALL[(i + if delta > 0 { -1 } else { 1 }).rem_euclid(n) as usize];
-            self.dispatch(Event::SelectTab(next));
+            let step = self.swipe.feed(delta, horizontal, self.now_ms());
+            if step != 0 {
+                if self.todo_edit.is_some() {
+                    self.suspend_edit();
+                }
+                let i = Tab::ALL.iter().position(|t| *t == cur).unwrap_or(0) as i32;
+                let n = Tab::ALL.len() as i32;
+                let next = Tab::ALL[(i + step).rem_euclid(n) as usize];
+                self.tab_slide_dir = if step > 0 { 1 } else { -1 };
+                self.dispatch(Event::SelectTab(next));
+            }
         }
     }
 
@@ -2394,14 +2554,40 @@ impl Notch {
     }
 
     fn on_power(&mut self) {
+        let prev = self.battery;
         let b = sys::battery();
-        let was = self.battery.is_some_and(|x| x.1);
-        let now = b.is_some_and(|x| x.1);
-        self.battery = b;
-        if now && !was {
-            self.charging_fresh = true;
-            timer(self.hwnd, T_CHARGE, 4000);
+        if prev == b {
+            return;
         }
+        self.battery = b;
+        let s = crate::prefs::get();
+        let now_ms = self.now_ms();
+        if let (Some((was_pct, was_chg)), Some((now_pct, now_chg))) = (prev, b) {
+            if now_chg && !was_chg {
+                self.charging_fresh = true;
+                self.pills.dismiss_key("power:state");
+                self.pills.dismiss_key("power:low");
+                timer(self.hwnd, T_CHARGE, 4_500);
+            } else if !now_chg && was_chg {
+                self.charging_fresh = false;
+                kill(self.hwnd, T_CHARGE);
+                if s.pill_devices {
+                    let (title, sub) = match s.lang {
+                        nacre_core::i18n::Lang::En => ("On battery", format!("{now_pct}% remaining")),
+                        nacre_core::i18n::Lang::Vi => ("Đang dùng pin", format!("Còn {now_pct}%")),
+                    };
+                    self.pills.push(PillKind::Device, "power:state", title, &sub, now_ms, Some(3_800));
+                }
+            } else if !now_chg && ((now_pct <= 20 && was_pct > 20) || (now_pct <= 10 && was_pct > 10)) && s.pill_devices {
+                let title = match s.lang {
+                    nacre_core::i18n::Lang::En => "Low battery",
+                    nacre_core::i18n::Lang::Vi => "Pin yếu",
+                };
+                self.pills.push(PillKind::Device, "power:low", title, &format!("{now_pct}%"), now_ms, Some(5_500));
+            }
+        }
+        self.sync_pills();
+        self.update_visibility();
         self.refresh();
     }
 
@@ -2541,7 +2727,7 @@ impl Notch {
             edge_armed: self.edge_armed,
             starting: self.starting,
             fullscreen: self.overlap.fullscreen,
-            revealing: !self.overlap.fullscreen && (self.pills.current(self.now_ms()).is_some() || self.mascot_on),
+            revealing: !self.overlap.fullscreen && (self.pills.current(self.now_ms()).is_some() || self.mascot_on || self.charging_fresh),
         };
         let hide = self.off || should_hide(self.vis, &inputs);
         if let Some(s) = &self.strip {
@@ -2619,6 +2805,7 @@ impl Notch {
         }
         self.update_visibility();
         self.sync_download_watch();
+        self.sync_notif_watch();
         let mcfg = (s.mascot_enabled, s.mascot_interval);
         if self.off || !s.mascot_enabled {
             kill(self.hwnd, T_MASCOT_NEXT);
@@ -2749,7 +2936,15 @@ impl Notch {
             T_TICK => self.on_tick(),
             T_CHARGE => {
                 self.charging_fresh = false;
+                self.update_visibility();
                 self.refresh();
+            }
+            T_PWR_SETTLE => {
+                self.on_power();
+                self.pwr_retries = self.pwr_retries.saturating_sub(1);
+                if self.pwr_retries > 0 {
+                    timer(self.hwnd, T_PWR_SETTLE, 400);
+                }
             }
             T_WINCHG => {
                 let mut ov = overlap::evaluate(tracker::external_foreground(), std::process::id(), self.pill_screen_rect(), self.area);
@@ -3032,6 +3227,10 @@ unsafe extern "system" fn proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> 
             with(hwnd, |d| d.wake_mascot(true));
             LRESULT(0)
         }
+        WM_NOTIF => {
+            with(hwnd, |d| d.on_notifs());
+            LRESULT(0)
+        }
         WM_AFTERDROP => {
             let pending = with(hwnd, |d| std::mem::take(&mut d.pending)).unwrap_or_default();
             after_drop(&pending, wp.0);
@@ -3073,8 +3272,14 @@ unsafe extern "system" fn proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> 
         }
         WM_MOUSEWHEEL => {
             let delta = (wp.0 >> 16) as i16;
-            with(hwnd, |d| d.on_wheel(delta));
+            let shift = (wp.0 & 0x0004) != 0;
+            with(hwnd, |d| d.on_scroll(if shift { -delta } else { delta }, shift));
             LRESULT(0)
+        }
+        WM_MOUSEHWHEEL_MSG => {
+            let delta = (wp.0 >> 16) as i16;
+            with(hwnd, |d| d.on_scroll(delta, true));
+            LRESULT(1)
         }
         STRIP_ENTER => {
             with(hwnd, |d| {
@@ -3144,6 +3349,8 @@ unsafe extern "system" fn proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> 
             with(hwnd, |d| {
                 d.refresh_tier();
                 d.on_power();
+                d.pwr_retries = 4;
+                timer(hwnd, T_PWR_SETTLE, 350);
             });
             DefWindowProcW(hwnd, msg, wp, lp)
         }

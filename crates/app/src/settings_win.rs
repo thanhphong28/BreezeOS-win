@@ -91,6 +91,7 @@ enum Action {
     UpdateNotes,
     PillReminders,
     PillDevices,
+    WinNotifications,
     NotchGlow,
     TodoHotkey,
     Close,
@@ -1080,6 +1081,7 @@ impl Win {
             ), (
                 Some(prefs::tr("Pill & Konteks")),
                 vec![
+                    RowDef::Toggle(prefs::tr("Notifikasi Windows di Visor"), s.win_notifications, Action::WinNotifications),
                     RowDef::Toggle(prefs::tr("Pengingat tugas"), s.pill_reminders, Action::PillReminders),
                     RowDef::Toggle(prefs::tr("Shortcut Ctrl+Alt+N untuk menambah tugas"), s.todo_hotkey, Action::TodoHotkey),
                     RowDef::Toggle(prefs::tr("Perangkat Bluetooth & flashdisk tersambung"), s.pill_devices, Action::PillDevices),
@@ -1874,6 +1876,7 @@ unsafe extern "system" fn proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> 
                 },
                 Some(Action::PillReminders) => prefs::update(|s| s.pill_reminders = !s.pill_reminders),
                 Some(Action::PillDevices) => prefs::update(|s| s.pill_devices = !s.pill_devices),
+                Some(Action::WinNotifications) => prefs::update(|s| s.win_notifications = !s.win_notifications),
                 Some(Action::NotchGlow) => prefs::update(|s| s.notch_glow = !s.notch_glow),
                 Some(Action::TodoHotkey) => prefs::update(|s| s.todo_hotkey = !s.todo_hotkey),
                 Some(Action::MenuLogoPick) => {
