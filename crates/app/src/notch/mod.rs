@@ -465,6 +465,7 @@ pub struct Notch {
     _bt: Option<nacre_platform::devices::Watchers>,
     mascot_on: bool,
     mascot_mood: Option<nacre_core::notch::mascot::Mood>,
+    mascot_seen: u16,
     mascot_seq: u64,
     mascot_cfg: (bool, u8),
 }
@@ -633,6 +634,7 @@ impl Notch {
                 _bt: None,
                 mascot_on: false,
                 mascot_mood: None,
+                mascot_seen: 0,
                 mascot_seq: 0,
                 mascot_cfg: {
                     let s = crate::prefs::get();
@@ -783,7 +785,7 @@ impl Notch {
         }
         self.mascot_seq = self.mascot_seq.wrapping_add(1);
         let seed = (Self::epoch_ms() as u64).wrapping_mul(0x9E37_79B9_7F4A_7C15) ^ self.mascot_seq;
-        let mood = nacre_core::notch::mascot::pick_mood(seed, self.mascot_mood);
+        let mood = nacre_core::notch::mascot::pick_mood_bag(seed, &mut self.mascot_seen, self.mascot_mood);
         self.mascot_mood = Some(mood);
         self.mascot_on = true;
         self.update_visibility();
