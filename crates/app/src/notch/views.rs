@@ -231,6 +231,7 @@ pub struct MediaView<'a> {
     pub dur_ms: i64,
     pub can_seek: bool,
     pub art: Option<&'a CompositionDrawingSurface>,
+    pub has_cover: bool,
     pub tint: Option<[u8; 3]>,
     pub drag: Option<f32>,
 }
@@ -737,66 +738,105 @@ fn mmss(ms: i64) -> String {
     format!("{}:{:02}", s / 60, s % 60)
 }
 
+fn card_scrim(p: &Painter, parent: &ContainerVisual, x: f32, y: f32, w: f32, h: f32, r: f32, tint: Option<[u8; 3]>) {
+    let base = tint.map(|t| [(t[0] / 5).min(36), (t[1] / 5).min(36), (t[2] / 5).min(42)]).unwrap_or([8, 9, 13]);
+    let go = || -> windows_core::Result<()> {
+        let gb = p.comp.CreateLinearGradientBrush()?;
+        gb.SetStartPoint(windows_numerics::Vector2 { X: 0.0, Y: 0.0 })?;
+        gb.SetEndPoint(windows_numerics::Vector2 { X: 0.0, Y: 1.0 })?;
+        let stops = gb.ColorStops()?;
+        for (off, a) in [(0.00, 152u8), (0.30, 42), (0.52, 26), (0.76, 128), (1.00, 196)] {
+            stops.Append(&p.comp.CreateColorGradientStopWithOffsetAndColor(
+                off,
+                Color { A: a, R: base[0], G: base[1], B: base[2] },
+            )?)?;
+        }
+        let v = p.comp.CreateSpriteVisual()?;
+        v.SetSize(windows_numerics::Vector2 { X: w, Y: h })?;
+        v.SetOffset(Vector3 { X: x, Y: y, Z: 0.0 })?;
+        v.SetBrush(&gb)?;
+        if r > 0.0 {
+            v.SetClip(&super::draw::clip(&p.comp, w, h, r)?)?;
+        }
+        parent.Children()?.InsertAtTop(&v)?;
+        Ok(())
+    };
+    let _ = go();
+}
+
 #[allow(clippy::too_many_arguments)]
 fn music_card(p: &mut Painter, c: &ContainerVisual, x: f32, y: f32, w: f32, h: f32, m: &MediaView, regions: &mut Vec<Region>) {
+    let r = p.px(18.0);
     let tint = m.tint;
-    let bg = match tint {
-        Some(t) => Color { A: 48, R: t[0], G: t[1], B: t[2] },
-        None => white(18),
-    };
-    surface(p, c, x, y, w, h, p.px(18.0));
-    p.rect(c, x, y, w, h, p.px(18.0), bg);
-    let pad = p.px(14.0);
-    let art = p.px(64.0);
-    let (ax, ay) = (x + pad, y + pad);
-    let glow = accent_or(tint);
-    p.rect(c, ax - p.px(4.0), ay - p.px(2.0), art + p.px(8.0), art + p.px(8.0), p.px(18.0), Color { A: 60, R: glow[0], G: glow[1], B: glow[2] });
-    match m.art {
-        Some(s) => {
-            p.image(c, s, ax, ay, art, art, p.px(14.0));
+    surface(p, c, x, y, w, h, r);
+    match (m.art, m.has_cover) {
+        (Some(s), true) => {
+            p.image(c, s, x, y, w, h, r);
+            card_scrim(p, c, x, y, w, h, r, tint);
         }
-        None => {
-            p.rect(c, ax, ay, art, art, p.px(14.0), white(40));
-            p.sym(c, Sym::Note, ax + art / 2.0, ay + art / 2.0, 24.0, WHITE, 0.8);
+        (Some(s), false) => {
+            let glow = accent_or(tint);
+            p.rect(c, x, y, w, h, r, Color { A: 72, R: glow[0], G: glow[1], B: glow[2] });
+            let isz = p.px(54.0);
+            p.image(c, s, x + (w - isz) / 2.0, y + h * 0.44 - isz / 2.0, isz, isz, p.px(14.0));
+            card_scrim(p, c, x, y, w, h, r, tint);
+        }
+        (None, _) => {
+            let glow = accent_or(tint);
+            p.rect(c, x, y, w, h, r, Color { A: 64, R: glow[0], G: glow[1], B: glow[2] });
+            p.sym(c, Sym::Note, x + w / 2.0, y + h * 0.44, 30.0, WHITE, 0.28);
+            card_scrim(p, c, x, y, w, h, r, tint);
         }
     }
-    let tx = ax + art + p.px(12.0);
-    let tw = x + w - pad - tx;
-    let title = p.fit(m.title, 13.5, 600, tw);
-    p.text(c, &title, tx, ay + p.px(10.0), 13.5, 600, WHITE, 1.0, Anchor::Left, tw + 2.0);
-    let artist = p.fit(m.artist, 12.0, 400, tw);
-    p.text(c, &artist, tx, ay + p.px(30.0), 12.0, 400, WHITE, 0.62, Anchor::Left, tw + 2.0);
+
+    let pad = p.px(14.0);
+    let tx = x + pad;
+    let tw = w - 2.0 * pad;
+    let sh_dy = p.px(1.0).max(1.0);
+    let title = p.fit(m.title, 14.0, 700, tw);
+    p.text(c, &title, tx, y + p.px(12.0) + sh_dy, 14.0, 700, [0, 0, 0], 0.55, Anchor::Left, tw + 2.0);
+    p.text(c, &title, tx, y + p.px(12.0), 14.0, 700, WHITE, 1.0, Anchor::Left, tw + 2.0);
+    if !m.artist.is_empty() {
+        let artist = p.fit(m.artist, 12.0, 500, tw);
+        p.text(c, &artist, tx, y + p.px(32.0) + sh_dy, 12.0, 500, [0, 0, 0], 0.50, Anchor::Left, tw + 2.0);
+        p.text(c, &artist, tx, y + p.px(32.0), 12.0, 500, WHITE, 0.86, Anchor::Left, tw + 2.0);
+    }
 
     let (sx, sw) = (x + pad, w - 2.0 * pad);
-    let sy = ay + art + p.px(14.0);
+    let sy = y + h - p.px(50.0);
     let th = p.px(5.0);
     let frac = m.drag.unwrap_or(if m.dur_ms > 0 { m.pos_ms as f32 / m.dur_ms as f32 } else { 0.0 }).clamp(0.0, 1.0);
-    p.rect(c, sx, sy - th / 2.0, sw, th, th / 2.0, white(52));
-    p.rect(c, sx, sy - th / 2.0, (sw * frac).max(th), th, th / 2.0, white(236));
+    p.rect(c, sx, sy - th / 2.0, sw, th, th / 2.0, white(82));
+    p.rect(c, sx, sy - th / 2.0, (sw * frac).max(th), th, th / 2.0, white(246));
     let kx = sx + sw * frac;
     if m.drag.is_some() {
         let (kw, kh) = (p.px(28.0), p.px(18.0));
-        p.rect(c, kx - kw / 2.0, sy - kh / 2.0, kw, kh, kh / 2.0, white(125));
-        p.rect(c, kx - kw / 2.0 + p.px(1.5), sy - kh / 2.0 + p.px(1.5), kw - p.px(3.0), kh - p.px(3.0), (kh - p.px(3.0)) / 2.0, white(40));
+        p.rect(c, kx - kw / 2.0, sy - kh / 2.0, kw, kh, kh / 2.0, white(150));
+        p.rect(c, kx - kw / 2.0 + p.px(1.5), sy - kh / 2.0 + p.px(1.5), kw - p.px(3.0), kh - p.px(3.0), (kh - p.px(3.0)) / 2.0, white(48));
     } else {
         let (kw, kh) = (p.px(18.0), p.px(12.0));
-        p.rect(c, kx - kw / 2.0, sy - kh / 2.0, kw, kh, kh / 2.0, white(250));
+        p.rect(c, kx - kw / 2.0, sy - kh / 2.0, kw, kh, kh / 2.0, white(252));
     }
     if m.can_seek && m.dur_ms > 0 {
         regions.push(Region { x: sx - p.px(6.0), y: sy - p.px(12.0), w: sw + p.px(12.0), h: p.px(24.0), action: Action::Seek(sx, sw), vis: None });
     }
     let pos = if let Some(fr) = m.drag { (m.dur_ms as f32 * fr) as i64 } else { m.pos_ms };
-    let ty = sy + p.px(8.0);
-    p.text(c, &mmss(pos), sx, ty, 10.5, 500, WHITE, 0.55, Anchor::Left, sw / 2.0);
-    p.text(c, &format!("-{}", mmss(m.dur_ms - pos)), sx + sw, ty, 10.5, 500, WHITE, 0.55, Anchor::Right, sw / 2.0);
+    let ty = sy + p.px(7.5);
+    let pos_str = mmss(pos);
+    let rem_str = format!("-{}", mmss(m.dur_ms - pos));
+    p.text(c, &pos_str, sx, ty + sh_dy, 10.5, 600, [0, 0, 0], 0.48, Anchor::Left, sw / 2.0);
+    p.text(c, &pos_str, sx, ty, 10.5, 600, WHITE, 0.84, Anchor::Left, sw / 2.0);
+    p.text(c, &rem_str, sx + sw, ty + sh_dy, 10.5, 600, [0, 0, 0], 0.48, Anchor::Right, sw / 2.0);
+    p.text(c, &rem_str, sx + sw, ty, 10.5, 600, WHITE, 0.84, Anchor::Right, sw / 2.0);
 
-    let cy = y + h - p.px(20.0);
+    let cy = y + h - p.px(19.0);
     let cx = x + w / 2.0;
     let gap = p.px(48.0);
     let items = [(Sym::Backward, cx - gap, 17.0, Action::Prev), (if m.playing { Sym::Pause } else { Sym::Play }, cx, 22.0, Action::PlayPause), (Sym::Forward, cx + gap, 17.0, Action::Next)];
     for (s, bx, size, a) in items {
         let n0 = kids(c);
-        p.sym(c, s, bx, cy, size, WHITE, 0.95);
+        p.sym(c, s, bx, cy + sh_dy, size, [0, 0, 0], 0.42);
+        p.sym(c, s, bx, cy, size, WHITE, 0.98);
         regions.push(Region { x: bx - p.px(20.0), y: cy - p.px(16.0), w: p.px(40.0), h: p.px(32.0), action: a, vis: group_since(c, n0) });
     }
 }

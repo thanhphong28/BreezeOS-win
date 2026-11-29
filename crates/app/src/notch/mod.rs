@@ -1402,6 +1402,7 @@ impl Notch {
             dur_ms: self.dur_ms,
             can_seek: self.can_seek,
             art: self.art.as_ref().or(app_icon),
+            has_cover: self.art.is_some(),
             tint: self.tint,
             drag: self.seek_drag.map(|(_, _, fr)| fr),
         });

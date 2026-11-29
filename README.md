@@ -12,7 +12,7 @@
 <p align="center">
   <a href="https://github.com/thanhphong28/BreezeOS-win/releases"><img alt="Lượt tải" src="https://img.shields.io/github/downloads/thanhphong28/BreezeOS-win/total?label=l%C6%B0%E1%BB%A3t%20t%E1%BA%A3i&color=brightgreen"></a>
   <img alt="Windows 11" src="https://img.shields.io/badge/Windows-11-0078D4?logo=windows11&logoColor=white">
-  <img alt="Phiên bản" src="https://img.shields.io/badge/phi%C3%AAn%20b%E1%BA%A3n-1.1.6-0a84ff">
+  <img alt="Phiên bản" src="https://img.shields.io/badge/phi%C3%AAn%20b%E1%BA%A3n-1.1.7-0a84ff">
   <img alt="Rust" src="https://img.shields.io/badge/Vi%E1%BA%BFt%20b%E1%BA%B1ng-Rust-orange?logo=rust">
   <img alt="Ngôn ngữ" src="https://img.shields.io/badge/Ng%C3%B4n%20ng%E1%BB%AF-Ti%E1%BA%BFng%20Vi%E1%BB%87t%20%C2%B7%20English-purple">
   <img alt="Quyền riêng tư" src="https://img.shields.io/badge/thu%20th%E1%BA%ADp%20d%E1%BB%AF%20li%E1%BB%87u-kh%C3%B4ng-success">
@@ -53,7 +53,9 @@ Toàn bộ chương trình là một tệp thực thi thuần bản địa duy n
   <img src="assets/screenshots/desktop.png" alt="Màn hình BreezeOS với Breeze Bar, Upper Bar, Breeze Notch và Tiện ích màn hình" width="900">
 </p>
 
-### 🌟 Điểm nổi bật trên phiên bản 1.1.6
+### 🌟 Điểm nổi bật trên phiên bản 1.1.7
+
+- **Thẻ nhạc Đang phát tràn viền ảnh bìa HD trên Breeze Notch**: Ảnh bìa bài hát / MV nay phủ kín toàn bộ thẻ bên trái của tab *Đang phát* ở độ phân giải sắc nét (không bị cắt kép khung hình ngang), kết hợp lớp phủ điện ảnh giúp tên bài hát, ca sĩ, thanh tiến trình và cụm nút điều khiển nổi bật trực tiếp trên ảnh bìa.
 
 - **Đồng bộ trực tiếp mọi thông báo Windows lên Breeze Notch**: Tự động hiển thị thông báo hệ thống & ứng dụng (Zalo, Messenger, trình duyệt, Phone Link, Snipping Tool...) dưới dạng thẻ nổi 3 tầng kèm biểu tượng ứng dụng thực ngay trên Breeze Notch; nhấp vào để mở nhanh ứng dụng hoặc Trung tâm thông báo, chuột phải để ẩn gọn.
 - **Nhận diện sạc pin tức thì & hiệu ứng sạc Cực quang trên Upper Bar + Breeze Notch**: Đăng ký trực tiếp sự kiện nguồn điện Modern Standby (`RegisterPowerSettingNotification`), hiển thị tia sét sạc pin sắc nét trên **Upper Bar** và kích hoạt thẻ sạc pin thanh năng lượng động kèm hào quang xanh ngọc lục bảo trên **Breeze Notch** ngay khoảnh khắc cắm sạc.
@@ -107,12 +109,12 @@ Tải bản phát hành mới nhất tại trang **[Releases](https://github.com
 
 | Tệp tải về | Khuyên dùng cho |
 |---|---|
-| `BreezeOS-Setup-1.1.6.exe` | **Đa số người dùng.** Cài đặt theo tài khoản người dùng (không cần quyền Quản trị viên / Admin), tùy chọn tạo lối tắt Start Menu và khởi động cùng Windows, hỗ trợ tự động cập nhật và gỡ cài đặt sạch qua *Cài đặt Windows → Ứng dụng*. |
-| `BreezeOS-1.1.6-win-x64.zip` | **Bản chạy ngay (Portable).** Giải nén vào bất kỳ thư mục nào và giữ `breezeos.exe`, `breezeos-guard.exe` cùng thư mục `fonts` nằm chung với nhau. |
+| `BreezeOS-Setup-1.1.7.exe` | **Đa số người dùng.** Cài đặt theo tài khoản người dùng (không cần quyền Quản trị viên / Admin), tùy chọn tạo lối tắt Start Menu và khởi động cùng Windows, hỗ trợ tự động cập nhật và gỡ cài đặt sạch qua *Cài đặt Windows → Ứng dụng*. |
+| `BreezeOS-1.1.7-win-x64.zip` | **Bản chạy ngay (Portable).** Giải nén vào bất kỳ thư mục nào và giữ `breezeos.exe`, `breezeos-guard.exe` cùng thư mục `fonts` nằm chung với nhau. |
 
 ### Cài đặt bằng bộ cài `.exe`
 
-1. Chạy `BreezeOS-Setup-1.1.6.exe`.
+1. Chạy `BreezeOS-Setup-1.1.7.exe`.
 2. Nếu Windows SmartScreen hiển thị cảnh báo ứng dụng chưa ký số thương mại, chọn **More info → Run anyway** (chỉ thực hiện với tệp tải trực tiếp từ kho lưu trữ chính thức này).
 3. Chọn tùy chọn mong muốn (tạo lối tắt Start Menu, khởi động cùng Windows) và hoàn tất.
 
@@ -123,7 +125,7 @@ Một số trình quét heuristic có thể cảnh báo nhầm do tệp thực t
 Để tự kiểm tra tính toàn vẹn của tệp cài đặt:
 
 ```powershell
-Get-FileHash .\BreezeOS-Setup-1.1.6.exe -Algorithm SHA256
+Get-FileHash .\BreezeOS-Setup-1.1.7.exe -Algorithm SHA256
 ```
 
 Đối chiếu kết quả với mã **SHA‑256** công bố trên trang Releases — hoặc bạn có thể tự biên dịch trực tiếp từ mã nguồn theo hướng dẫn bên dưới.

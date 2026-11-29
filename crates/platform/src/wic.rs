@@ -38,6 +38,40 @@ pub fn center_square(w: u32, h: u32) -> Option<(u32, u32, u32)> {
     Some(((w - side) / 2, (h - side) / 2, side))
 }
 
+/// Decodes an image preserving its original aspect ratio (up to `max_px` on its longest edge)
+/// so wide MV thumbnails and square album covers fill landscape/square cards without double-cropping.
+pub fn decode_cover(bytes: &[u8], max_px: u32) -> Option<Bitmap> {
+    unsafe {
+        let factory: IWICImagingFactory = CoCreateInstance(&CLSID_WICImagingFactory, None, CLSCTX_INPROC_SERVER).ok()?;
+        let stream = SHCreateMemStream(Some(bytes))?;
+        let decoder = factory
+            .CreateDecoderFromStream(&stream, std::ptr::null(), WICDecodeMetadataCacheOnDemand)
+            .ok()?;
+        let frame = decoder.GetFrame(0).ok()?;
+        let (mut w, mut h) = (0u32, 0u32);
+        frame.GetSize(&mut w, &mut h).ok()?;
+        if w == 0 || h == 0 {
+            return None;
+        }
+        let longest = w.max(h);
+        let scale = (max_px.max(64) as f32 / longest as f32).min(1.0);
+        let (dw, dh) = (((w as f32 * scale).round() as u32).max(1), ((h as f32 * scale).round() as u32).max(1));
+        let conv = factory.CreateFormatConverter().ok()?;
+        if dw == w && dh == h {
+            conv.Initialize(&frame, &GUID_WICPixelFormat32bppPBGRA, WICBitmapDitherTypeNone, None, 0.0, WICBitmapPaletteTypeCustom)
+                .ok()?;
+        } else {
+            let scaler = factory.CreateBitmapScaler().ok()?;
+            scaler.Initialize(&frame, dw, dh, WICBitmapInterpolationModeFant).ok()?;
+            conv.Initialize(&scaler, &GUID_WICPixelFormat32bppPBGRA, WICBitmapDitherTypeNone, None, 0.0, WICBitmapPaletteTypeCustom)
+                .ok()?;
+        }
+        let mut buf = vec![0u8; (dw * dh * 4) as usize];
+        conv.CopyPixels(std::ptr::null(), dw * 4, &mut buf).ok()?;
+        Some(Bitmap { w: dw, h: dh, bgra: buf })
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

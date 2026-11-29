@@ -292,7 +292,7 @@ fn build(session: Option<&GlobalSystemMediaTransportControlsSession>, art_state:
                     ArtUpdate::Unchanged
                 } else {
                     art_state.hash = h;
-                    match crate::wic::decode_square(&bytes, 128) {
+                    match crate::wic::decode_cover(&bytes, 420) {
                         Some(bmp) => ArtUpdate::New(bmp),
                         None if new_track => ArtUpdate::None,
                         None => ArtUpdate::Unchanged,
