@@ -555,6 +555,15 @@ const EN: &[(&str, &str)] = &[
     ("Uji animasi mascot", "Preview mascot animation"),
     ("Mainkan sekarang", "Play now"),
     ("Notifikasi Windows di Visor", "Windows notifications in Breeze Notch"),
+    ("Menu Mulai BreezeOS", "BreezeOS Start Menu"),
+    ("Semua Aplikasi", "All Apps"),
+    ("Disematkan & Sering", "Pinned & Frequent"),
+    ("Cari aplikasi, folder, sistem\u{2026}", "Search apps, folders, system\u{2026}"),
+    ("Penjelajah Berkas", "File Explorer"),
+    ("Konfirmasi", "Confirm"),
+    ("Mulai Ulang", "Restart"),
+    ("Matikan", "Shut Down"),
+    ("Tidak ada hasil cocok", "No matching items"),
 ];
 
 const VI: &[(&str, &str)] = &[
@@ -1090,6 +1099,15 @@ const VI: &[(&str, &str)] = &[
     ("Uji animasi mascot", "Xem thử hiệu ứng mascot"),
     ("Mainkan sekarang", "Phát ngay"),
     ("Notifikasi Windows di Visor", "Hiện thông báo Windows trên Breeze Notch"),
+    ("Menu Mulai BreezeOS", "Menu Start đồng bộ của BreezeOS"),
+    ("Semua Aplikasi", "Tất cả ứng dụng"),
+    ("Disematkan & Sering", "Đã ghim & Hay dùng"),
+    ("Cari aplikasi, folder, sistem\u{2026}", "Tìm ứng dụng, thư mục, lệnh hệ thống\u{2026}"),
+    ("Penjelajah Berkas", "Trình quản lý tệp"),
+    ("Konfirmasi", "Xác nhận"),
+    ("Mulai Ulang", "Khởi động lại"),
+    ("Matikan", "Tắt máy"),
+    ("Tidak ada hasil cocok", "Không tìm thấy kết quả phù hợp"),
 ];
 
 const APP_MENU_VI: &[(&str, &str)] = &[

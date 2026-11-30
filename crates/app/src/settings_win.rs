@@ -92,6 +92,7 @@ enum Action {
     PillReminders,
     PillDevices,
     WinNotifications,
+    StartMenu,
     NotchGlow,
     TodoHotkey,
     Close,
@@ -936,6 +937,7 @@ impl Win {
                     vec![
                         RowDef::Toggle(prefs::tr("Jalankan saat login Windows"), s.autostart, Action::Autostart),
                         RowDef::Toggle(prefs::tr("Sembunyikan taskbar Windows"), s.takeover, Action::Takeover),
+                        RowDef::Toggle(prefs::tr("Menu Mulai BreezeOS"), s.start_menu, Action::StartMenu),
                         RowDef::Toggle(prefs::tr("Sembunyikan ikon desktop saat BreezeOS berjalan"), s.hide_desktop_icons, Action::HideIcons),
                         RowDef::Toggle(prefs::tr("Selalu di atas jendela layar penuh"), s.above_fullscreen, Action::AboveFull),
                         RowDef::Toggle(prefs::tr("Pintasan cepat (Alt+` ganti jendela app)"), s.mac_shortcuts, Action::MacKeys),
@@ -980,6 +982,7 @@ impl Win {
                     vec![
                         RowDef::Toggle(prefs::tr("Aktifkan Deck"), s.dock_enabled, Action::DockOn),
                         RowDef::Seg(prefs::tr("Perilaku"), behaviors(true), beh_idx(s.dock)),
+                        RowDef::Toggle(prefs::tr("Menu Mulai BreezeOS"), s.start_menu, Action::StartMenu),
                         RowDef::Toggle(prefs::tr("Pratinjau jendela saat hover"), s.dock_preview, Action::DockPreview),
                         RowDef::Seg(prefs::tr("Efek minimize"), vec![(prefs::tr("Funnel"), Action::MinEffect(0)), (prefs::tr("Skala"), Action::MinEffect(1))], s.min_effect as usize),
                         RowDef::Toggle(prefs::tr("Ikon seragam (squircle)"), s.dock_plates, Action::DockPlates),
@@ -2060,6 +2063,7 @@ unsafe extern "system" fn proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> 
                 }),
                 Some(Action::Clock24) => prefs::update(|s| s.clock_24h = !s.clock_24h),
                 Some(Action::DockOn) => prefs::update(|s| s.dock_enabled = !s.dock_enabled),
+                Some(Action::StartMenu) => prefs::update(|s| s.start_menu = !s.start_menu),
                 Some(Action::NotchOn) => prefs::update(|s| s.notch_enabled = !s.notch_enabled),
                 Some(Action::Refraction) => prefs::update(|s| s.refraction = !s.refraction),
                 Some(Action::Anim) => prefs::update(|s| s.anim = !s.anim),

@@ -24,6 +24,7 @@ pub mod search;
 pub mod settings;
 pub mod spotlight;
 pub mod stage;
+pub mod startmenu;
 pub mod symbols;
 pub mod theme;
 pub mod todo;

@@ -43,6 +43,7 @@ const HOTKEY_APPS: i32 = 0xAB02;
 const HOTKEY_TASKS: i32 = 0xAB03;
 const WM_SPOT_HK: u32 = WM_APP + 87;
 pub const WM_HK_RECORDED: u32 = WM_APP + 88;
+const WM_START_HK: u32 = WM_APP + 89;
 const MAGIC_EXTRA: usize = 0xB2EE_2E05;
 
 static TASKS_KEY: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
@@ -50,6 +51,9 @@ static SPOT_CTL: std::sync::atomic::AtomicIsize = std::sync::atomic::AtomicIsize
 static SEARCH_HK: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
 static SEARCH_REG: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 static HOOK_ACTIVE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+static START_KEY_ON: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+static WIN_SOLO: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+static WIN_HELD: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 static RECORD_HWND: std::sync::atomic::AtomicIsize = std::sync::atomic::AtomicIsize::new(0);
 static KEY_HOOK: Mutex<Option<nacre_platform::hookthread::HookThread>> = Mutex::new(None);
 
@@ -73,9 +77,12 @@ unsafe extern "system" fn ll_key(code: i32, wp: WPARAM, lp: LPARAM) -> LRESULT {
     if code >= 0 {
         let k = &*(lp.0 as *const KBDLLHOOKSTRUCT);
         if k.dwExtraInfo != MAGIC_EXTRA {
-            let down = wp.0 as u32 == WM_KEYDOWN || wp.0 as u32 == WM_SYSKEYDOWN;
+            let msg = wp.0 as u32;
+            let down = msg == WM_KEYDOWN || msg == WM_SYSKEYDOWN;
+            let up = msg == WM_KEYUP || msg == WM_SYSKEYUP;
+            let vk = k.vkCode as u16;
+            let is_win_vk = vk == VK_LWIN.0 || vk == VK_RWIN.0;
             if down {
-                let vk = k.vkCode as u16;
                 let ctrl = GetAsyncKeyState(VK_CONTROL.0 as i32) < 0
                     || GetAsyncKeyState(VK_LCONTROL.0 as i32) < 0
                     || GetAsyncKeyState(VK_RCONTROL.0 as i32) < 0;
@@ -84,6 +91,13 @@ unsafe extern "system" fn ll_key(code: i32, wp: WPARAM, lp: LPARAM) -> LRESULT {
                     || GetAsyncKeyState(VK_LSHIFT.0 as i32) < 0
                     || GetAsyncKeyState(VK_RSHIFT.0 as i32) < 0;
                 let win = GetAsyncKeyState(VK_LWIN.0 as i32) < 0 || GetAsyncKeyState(VK_RWIN.0 as i32) < 0;
+                if is_win_vk {
+                    if !WIN_HELD.swap(true, Relaxed) && !ctrl && !alt && !shift && RECORD_HWND.load(Relaxed) == 0 {
+                        WIN_SOLO.store(true, Relaxed);
+                    }
+                } else if vk != 0xFF {
+                    WIN_SOLO.store(false, Relaxed);
+                }
                 let mods = (if ctrl { HK_CTRL } else { 0 })
                     | (if alt { HK_ALT } else { 0 })
                     | (if shift { HK_SHIFT } else { 0 })
@@ -122,20 +136,42 @@ unsafe extern "system" fn ll_key(code: i32, wp: WPARAM, lp: LPARAM) -> LRESULT {
                         return LRESULT(1);
                     }
                 }
+            } else if up && is_win_vk {
+                WIN_HELD.store(false, Relaxed);
+                if WIN_SOLO.swap(false, Relaxed) && START_KEY_ON.load(Relaxed) && RECORD_HWND.load(Relaxed) == 0 {
+                    suppress_win_menu();
+                    let ctl = SPOT_CTL.load(Relaxed);
+                    if ctl != 0 {
+                        let _ = PostMessageW(Some(HWND(ctl as *mut _)), WM_START_HK, WPARAM(0), LPARAM(0));
+                    }
+                }
             }
         }
     }
     CallNextHookEx(None, code, wp, lp)
 }
 
+pub fn cancel_win_solo() {
+    WIN_SOLO.store(false, std::sync::atomic::Ordering::Relaxed);
+}
+
 fn ensure_key_hook() {
     use std::sync::atomic::Ordering::Relaxed;
-    let need = HOOK_ACTIVE.load(Relaxed) || RECORD_HWND.load(Relaxed) != 0;
+    let need = HOOK_ACTIVE.load(Relaxed) || START_KEY_ON.load(Relaxed) || RECORD_HWND.load(Relaxed) != 0;
     let mut g = KEY_HOOK.lock().unwrap_or_else(|e| e.into_inner());
     if need && g.is_none() {
         *g = nacre_platform::hookthread::HookThread::start(nacre_platform::hookthread::Kind::Keyboard, Some(ll_key));
     } else if !need && g.is_some() {
         *g = None;
+    }
+}
+
+fn sync_start_hotkey() {
+    use std::sync::atomic::Ordering::Relaxed;
+    let want = prefs::get().start_menu;
+    if START_KEY_ON.swap(want, Relaxed) != want {
+        WIN_SOLO.store(false, Relaxed);
+        ensure_key_hook();
     }
 }
 
@@ -453,6 +489,7 @@ pub fn init(comp: &Compositor) -> windows_core::Result<()> {
         prefs::listen(hwnd);
         sync_search_hotkey(hwnd);
         sync_tasks_hotkey(hwnd);
+        sync_start_hotkey();
         clipboard::set_enabled(prefs::get().clipboard_history);
         apps::refresh(move || {
             let _ = PostMessageW(Some(HWND(h as *mut _)), WM_APPS, WPARAM(0), LPARAM(0));
@@ -464,6 +501,8 @@ pub fn init(comp: &Compositor) -> windows_core::Result<()> {
 pub fn shutdown() {
     RECORD_HWND.store(0, std::sync::atomic::Ordering::Relaxed);
     HOOK_ACTIVE.store(false, std::sync::atomic::Ordering::Relaxed);
+    START_KEY_ON.store(false, std::sync::atomic::Ordering::Relaxed);
+    WIN_SOLO.store(false, std::sync::atomic::Ordering::Relaxed);
     ensure_key_hook();
     CTL.with(|c| {
         if let Some(ctl) = c.borrow().as_ref() {
@@ -1860,6 +1899,10 @@ unsafe extern "system" fn ctl_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM)
             toggle();
             LRESULT(0)
         }
+        m if m == WM_START_HK => {
+            crate::startmenu::toggle();
+            LRESULT(0)
+        }
         WM_APPS => {
             with_spot(|s| {
                 s.apps = apps::snapshot();
@@ -1901,6 +1944,7 @@ unsafe extern "system" fn ctl_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM)
             clipboard::set_enabled(prefs::get().clipboard_history);
             sync_search_hotkey(hwnd);
             sync_tasks_hotkey(hwnd);
+            sync_start_hotkey();
             LRESULT(0)
         }
         _ => DefWindowProcW(hwnd, msg, wp, lp),

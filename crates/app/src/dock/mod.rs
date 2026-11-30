@@ -308,6 +308,21 @@ pub fn request_appbar_resync() {
     }
 }
 
+pub fn card_top_on(area: nacre_core::display::Area) -> Option<i32> {
+    for h in all_docks() {
+        if let Some(Some(top)) = with_dock(HWND(h as *mut _), |d| (!d.off && d.area == area).then(|| d.card_screen_rect().1)) {
+            return Some(top);
+        }
+    }
+    None
+}
+
+pub fn recheck_visibility() {
+    for h in all_docks() {
+        with_dock(HWND(h as *mut _), |d| d.update_visibility());
+    }
+}
+
 static PENDING_AT: std::sync::Mutex<Option<std::time::Instant>> = std::sync::Mutex::new(None);
 static LAST_FG: AtomicIsize = AtomicIsize::new(0);
 static LAST_SHOT: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
@@ -717,7 +732,7 @@ impl Dock {
     }
 
     fn interacting(&self) -> bool {
-        self.tracking || self.preview_hover || self.menu_open || self.dragging.is_some() || self.grace
+        self.tracking || self.preview_hover || self.menu_open || self.dragging.is_some() || self.grace || crate::startmenu::is_open_on(self.area)
     }
 
     fn card_screen_rect(&self) -> (i32, i32, i32, i32) {
@@ -1340,7 +1355,11 @@ impl Dock {
     }
 
     fn on_down(&mut self, x: f32, y: f32) {
-        self.start_open_at_press = launch::is_start_open();
+        self.start_open_at_press = if crate::prefs::get().start_menu {
+            crate::startmenu::is_open_on(self.area)
+        } else {
+            launch::is_start_open()
+        };
         if let Some((slot, entry)) = self.entry_at(x) {
             let pinned_item = match entry {
                 Entry::App(i) if self.items.get(i).is_some_and(|it| it.pinned) => Some(i),
@@ -1448,8 +1467,21 @@ impl Dock {
     fn on_click(&mut self, x: f32) {
         let Some((idx, entry)) = self.entry_at(x) else { return };
         self.hide_popups();
+        if !matches!(entry, Entry::Start) {
+            crate::startmenu::close();
+        }
         match entry {
-            Entry::Start => launch::toggle_start(self.start_open_at_press),
+            Entry::Start => {
+                if crate::prefs::get().start_menu {
+                    if self.start_open_at_press {
+                        crate::startmenu::close();
+                    } else {
+                        crate::startmenu::toggle_on(self.area);
+                    }
+                } else {
+                    launch::toggle_start(self.start_open_at_press);
+                }
+            }
             Entry::Launchpad => crate::launchpad::toggle(),
             Entry::App(i) => {
                 let Some(it) = self.items.get(i).cloned() else { return };
@@ -1517,6 +1549,7 @@ impl Dock {
     }
 
     fn open_menu(&mut self, x: f32) {
+        crate::startmenu::close();
         self.menu_open = true;
         self.hide_popups();
         let info = self.menu_info(x);
@@ -1769,7 +1802,11 @@ impl Dock {
                     launch::open(&it.path);
                 } else if let Some(key) = info.special {
                     if key == START_KEY {
-                        launch::toggle_start(false);
+                        if crate::prefs::get().start_menu {
+                            crate::startmenu::toggle_on(self.area);
+                        } else {
+                            launch::toggle_start(false);
+                        }
                     } else {
                         crate::launchpad::toggle();
                     }

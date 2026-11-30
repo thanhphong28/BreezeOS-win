@@ -18,6 +18,7 @@ mod mission;
 mod motion;
 mod spotlight;
 mod stage;
+mod startmenu;
 mod switcher;
 mod mainwin;
 mod paths;
@@ -222,6 +223,9 @@ fn main() {
     if let Err(e) = spotlight::init(&host.compositor) {
         log::line("spotlight", &format!("gagal: {e}"));
     }
+    if let Err(e) = startmenu::init(&host.compositor) {
+        log::line("startmenu", &format!("gagal: {e}"));
+    }
     updater::init();
     if let Err(e) = stage::init(&host.compositor) {
         log::line("stage", &format!("gagal: {e}"));
@@ -274,6 +278,7 @@ fn main() {
     }
     switcher::shutdown();
     spotlight::shutdown();
+    startmenu::shutdown();
     stage::shutdown();
     nacre_platform::clipboard::shutdown();
     macshortcuts::shutdown();

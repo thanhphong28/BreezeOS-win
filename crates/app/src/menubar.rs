@@ -187,6 +187,7 @@ unsafe extern "system" fn ll_mouse(code: i32, wp: WPARAM, lp: LPARAM) -> LRESULT
             }
         }
         if m == WM_LBUTTONDOWN || m == WM_RBUTTONDOWN || m == WM_MBUTTONDOWN {
+            crate::spotlight::cancel_win_solo();
             let ctl = BAR_CTL.load(std::sync::atomic::Ordering::Relaxed);
             if ctl != 0 {
                 let pt = (*(lp.0 as *const MSLLHOOKSTRUCT)).pt;
