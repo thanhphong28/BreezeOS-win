@@ -337,8 +337,13 @@ impl Body {
         }
     }
 
-    pub fn play_mascot(&mut self, mood: nacre_core::notch::mascot::Mood, dpi: f32, x0: f32, w: f32, reduce_motion: bool) {
-        self.mascot.play(mood, dpi, x0, w, reduce_motion);
+    #[allow(clippy::too_many_arguments)]
+    pub fn play_mascot(&mut self, mood: nacre_core::notch::mascot::Mood, dpi: f32, x0: f32, w: f32, reduce_motion: bool, accent: [u8; 3]) {
+        self.mascot.play(mood, dpi, x0, w, reduce_motion, accent);
+    }
+
+    pub fn track_mascot(&self, gx: f32, gy: f32, dpi: f32) {
+        self.mascot.track_cursor(gx, gy, dpi);
     }
 
     pub fn stop_mascot(&mut self) {

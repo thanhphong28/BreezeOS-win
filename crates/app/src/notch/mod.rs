@@ -83,6 +83,7 @@ const T_CARET: usize = 24;
 const T_MASCOT_NEXT: usize = 25;
 const T_MASCOT_END: usize = 26;
 const T_PWR_SETTLE: usize = 27;
+const T_MASCOT_GAZE: usize = 28;
 const WM_TODO_EDIT: u32 = WM_APP + 28;
 const WM_PILLS: u32 = WM_APP + 26;
 const WM_TASKS: u32 = WM_APP + 27;
@@ -812,13 +813,34 @@ impl Notch {
         self.refresh();
         if self.look.view == View::Compact(state::Activity::Mascot) {
             let x0 = self.x0();
-            self.body.play_mascot(mood, self.dpi, x0, self.size.w, s.reduce_motion);
+            self.body.play_mascot(mood, self.dpi, x0, self.size.w, s.reduce_motion, crate::prefs::accent());
             let dur = nacre_core::notch::mascot::routine(mood, s.reduce_motion).duration_ms;
             timer(self.hwnd, T_MASCOT_END, dur + 40);
+            if !s.reduce_motion {
+                self.update_mascot_gaze();
+                timer(self.hwnd, T_MASCOT_GAZE, 60);
+            }
         } else {
             self.mascot_on = false;
         }
         self.schedule_mascot(false);
+    }
+
+    fn update_mascot_gaze(&self) {
+        if !self.mascot_on {
+            return;
+        }
+        unsafe {
+            let mut pt = windows::Win32::Foundation::POINT::default();
+            let mut wr = windows::Win32::Foundation::RECT::default();
+            if GetCursorPos(&mut pt).is_ok() && GetWindowRect(self.hwnd, &mut wr).is_ok() {
+                let cx = (wr.left + wr.right) as f32 * 0.5;
+                let cy = wr.top as f32 + self.size.h * 0.5;
+                let gx = ((pt.x as f32 - cx) / (340.0 * self.dpi)).clamp(-1.0, 1.0);
+                let gy = ((pt.y as f32 - cy) / (260.0 * self.dpi)).clamp(-0.6, 1.0);
+                self.body.track_mascot(gx, gy, self.dpi);
+            }
+        }
     }
 
     fn end_mascot(&mut self) {
@@ -827,6 +849,7 @@ impl Notch {
         }
         self.mascot_on = false;
         kill(self.hwnd, T_MASCOT_END);
+        kill(self.hwnd, T_MASCOT_GAZE);
         self.body.stop_mascot();
         self.update_visibility();
         self.refresh();
@@ -1209,6 +1232,7 @@ impl Notch {
             if matches!(next, Mode::Open(_) | Mode::Drop) && self.mascot_on {
                 self.mascot_on = false;
                 kill(self.hwnd, T_MASCOT_END);
+                kill(self.hwnd, T_MASCOT_GAZE);
                 self.body.stop_mascot();
             }
             self.mode = next;
@@ -1250,6 +1274,7 @@ impl Notch {
         if old.view == View::Compact(state::Activity::Mascot) && new.view != View::Compact(state::Activity::Mascot) {
             self.mascot_on = false;
             kill(self.hwnd, T_MASCOT_END);
+            kill(self.hwnd, T_MASCOT_GAZE);
             self.body.stop_mascot();
         }
         let view_changed = old.view != new.view || first;
@@ -2994,6 +3019,7 @@ impl Notch {
             T_TODO => self.schedule_tasks(),
             T_MASCOT_NEXT => self.wake_mascot(false),
             T_MASCOT_END => self.end_mascot(),
+            T_MASCOT_GAZE => self.update_mascot_gaze(),
             T_TESTSEND => {
                 kill(self.hwnd, T_TESTSEND);
                 if let Ok(p) = std::env::var("NACRE_TEST_SEND") {

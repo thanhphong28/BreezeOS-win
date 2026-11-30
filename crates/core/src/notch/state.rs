@@ -189,7 +189,7 @@ pub const PEEK_GROW: (f32, f32) = (16.0, 4.0);
 pub fn size(l: Look, dpi: f32) -> Size {
     let (mut w, mut h, mut r): (f32, f32, f32) = match l.view {
         View::Rest => (184.0, 30.0, 15.0),
-        View::Compact(Activity::Mascot) => (198.0, 40.0, 19.0),
+        View::Compact(Activity::Mascot) => (214.0, 46.0, 22.0),
         View::Compact(Activity::Lyrics) => (420.0, 32.0, 16.0),
         View::Compact(Activity::Glance) => (220.0, 30.0, 15.0),
         View::Compact(Activity::GlancePair) => (300.0, 30.0, 15.0),
@@ -490,7 +490,7 @@ mod tests {
         assert_eq!(activity(&Live { meeting: false, ..l }), Some(Activity::Music));
         assert_eq!(activity(&Live { meeting: false, mascot: true, ..l }), Some(Activity::Mascot));
         let m = size(look(Mode::Rest, Some(Activity::Mascot)), 1.0);
-        assert_eq!((m.w, m.h, m.radius), (198.0, 40.0, 19.0));
+        assert_eq!((m.w, m.h, m.radius), (214.0, 46.0, 22.0));
     }
 
     #[test]

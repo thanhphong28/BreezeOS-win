@@ -12,7 +12,7 @@
 <p align="center">
   <a href="https://github.com/thanhphong28/BreezeOS-win/releases"><img alt="Lượt tải" src="https://img.shields.io/github/downloads/thanhphong28/BreezeOS-win/total?label=l%C6%B0%E1%BB%A3t%20t%E1%BA%A3i&color=brightgreen"></a>
   <img alt="Windows 11" src="https://img.shields.io/badge/Windows-11-0078D4?logo=windows11&logoColor=white">
-  <img alt="Phiên bản" src="https://img.shields.io/badge/phi%C3%AAn%20b%E1%BA%A3n-1.1.7-0a84ff">
+  <img alt="Phiên bản" src="https://img.shields.io/badge/phi%C3%AAn%20b%E1%BA%A3n-1.1.8-0a84ff">
   <img alt="Rust" src="https://img.shields.io/badge/Vi%E1%BA%BFt%20b%E1%BA%B1ng-Rust-orange?logo=rust">
   <img alt="Ngôn ngữ" src="https://img.shields.io/badge/Ng%C3%B4n%20ng%E1%BB%AF-Ti%E1%BA%BFng%20Vi%E1%BB%87t%20%C2%B7%20English-purple">
   <img alt="Quyền riêng tư" src="https://img.shields.io/badge/thu%20th%E1%BA%ADp%20d%E1%BB%AF%20li%E1%BB%87u-kh%C3%B4ng-success">
@@ -53,14 +53,15 @@ Toàn bộ chương trình là một tệp thực thi thuần bản địa duy n
   <img src="assets/screenshots/desktop.png" alt="Màn hình BreezeOS với Breeze Bar, Upper Bar, Breeze Notch và Tiện ích màn hình" width="900">
 </p>
 
-### 🌟 Điểm nổi bật trên phiên bản 1.1.7
+### 🌟 Điểm nổi bật trên phiên bản 1.1.8
+
+- **Breeze Mascot thế hệ mới — *Zephyr, Tinh Linh Gió Pha Lê***: Tái thiết kế toàn diện linh vật độc quyền mang bản sắc riêng của BreezeOS với thân giọt kính lỏng ánh xà cừ (Liquid Glass & Nacre Fresnel), đôi cánh lụa gió vẫy nhịp nhàng lệch pha vật lý, vương miện ngôi sao 4 cánh đồng điệu biểu tượng BreezeOS, dải lụa gió lượn sóng hạt sao và 5 dáng mắt pha lê sắc nét chuyển biểu cảm tức thì qua nhịp chớp mắt, kèm cơ chế **liếc mắt & nghiêng mình theo con trỏ chuột thời gian thực** ở tần số quét gốc của màn hình (120Hz/144Hz/240Hz DWM GPU).
 
 - **Thẻ nhạc Đang phát tràn viền ảnh bìa HD trên Breeze Notch**: Ảnh bìa bài hát / MV nay phủ kín toàn bộ thẻ bên trái của tab *Đang phát* ở độ phân giải sắc nét (không bị cắt kép khung hình ngang), kết hợp lớp phủ điện ảnh giúp tên bài hát, ca sĩ, thanh tiến trình và cụm nút điều khiển nổi bật trực tiếp trên ảnh bìa.
 
 - **Đồng bộ trực tiếp mọi thông báo Windows lên Breeze Notch**: Tự động hiển thị thông báo hệ thống & ứng dụng (Zalo, Messenger, trình duyệt, Phone Link, Snipping Tool...) dưới dạng thẻ nổi 3 tầng kèm biểu tượng ứng dụng thực ngay trên Breeze Notch; nhấp vào để mở nhanh ứng dụng hoặc Trung tâm thông báo, chuột phải để ẩn gọn.
 - **Nhận diện sạc pin tức thì & hiệu ứng sạc Cực quang trên Upper Bar + Breeze Notch**: Đăng ký trực tiếp sự kiện nguồn điện Modern Standby (`RegisterPowerSettingNotification`), hiển thị tia sét sạc pin sắc nét trên **Upper Bar** và kích hoạt thẻ sạc pin thanh năng lượng động kèm hào quang xanh ngọc lục bảo trên **Breeze Notch** ngay khoảnh khắc cắm sạc.
 - **Vuốt 2 ngón Touchpad chuyển tab mượt mà trên Breeze Notch**: Hỗ trợ đầy đủ cử chỉ vuốt ngang 2 ngón (`WM_MOUSEHWHEEL`) & cuộn dọc trên Precision Touchpad với bộ khử quán tính thông minh, hiệu ứng trượt ngang theo hướng tay và thanh chấm chỉ báo lướt mượt giữa 4 tab (*Đang phát · Kệ tệp tin · Phiên tập trung · Danh sách công việc*).
-- **Breeze Mascot phong cách EVE (*Robot Biết Yêu*) nâng cấp trong Breeze Notch**: Đôi mắt quang học LED scanline xanh băng được phóng to nổi bật (~2.7× diện tích), bổ sung 4 hình dáng mắt LED (`Oval`, mắt cười `◠`, trái tim `♥`, ngôi sao `✦`), má hồng kỹ thuật số và **14 biểu cảm dễ thương** xoay vòng không lặp lại chạy 100% trên GPU (`Windows.UI.Composition`, ~30 KB bộ nhớ mặt vẽ dùng chung). Cho phép bật/tắt, chọn chu kỳ (`1 / 3 / 5 / 10 / 15 phút`) và bấm **Phát ngay** tại *Cài đặt → Breeze Notch → Breeze Mascot*.
 - **Ẩn triệt để popup độ sáng mặc định của Windows 11**: Chặn tức thì cửa sổ chỉ báo phần cứng `XamlExplorerHostIslandWindow` khi nhấn phím tăng/giảm độ sáng trên bàn phím để chỉ hiển thị duy nhất HUD kính góc trên phải của BreezeOS giống hệt âm lượng.
 - **Thu nhỏ / mở lại cửa sổ chuẩn xác trên từng màn hình (Đa màn hình)**: Khi bật **Breeze Bar** ở tất cả màn hình, hiệu ứng thu nhỏ ứng dụng nay bay đúng vào biểu tượng trên thanh Breeze Bar của màn hình chứa ứng dụng hoặc thanh Breeze Bar vừa nhấp, thay vì chạy về màn hình chính.
 - **Khắc phục triệt để lớp phủ bóng đổ cửa sổ khi mở ứng dụng từ thông báo**: Khử hoàn toàn sắc tối bên trong lòng cửa sổ của `BreezeOSShadow` và tự động đồng bộ hạ tầng Z-order khi các ứng dụng như Zalo dùng cờ `TOPMOST` tạm thời để bật lên từ thông báo.
