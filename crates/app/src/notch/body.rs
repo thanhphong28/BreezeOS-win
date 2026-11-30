@@ -256,7 +256,7 @@ impl Body {
         }
         let _ = self.sheen.SetOffset(Vector3 { X: x0, Y: -over, Z: 0.0 });
         let _ = self.sheen.SetSize(Vector2 { X: w, Y: h + over });
-        self.mascot.layout(x0, w, h, over, self.dpi, springy);
+        self.mascot.layout(x0, w, h, springy);
         let key = ((w / 8.0).round() as i32, (h / 8.0).round() as i32);
         if key == self.wave_key {
             for (i, (holder, _, _, _)) in self.waves.iter().enumerate() {
@@ -337,9 +337,8 @@ impl Body {
         }
     }
 
-    #[allow(clippy::too_many_arguments)]
-    pub fn play_mascot(&mut self, mood: nacre_core::notch::mascot::Mood, dpi: f32, x0: f32, w: f32, reduce_motion: bool, accent: [u8; 3]) {
-        self.mascot.play(mood, dpi, x0, w, reduce_motion, accent);
+    pub fn play_mascot(&mut self, mood: nacre_core::notch::mascot::Mood, dpi: f32, reduce_motion: bool) {
+        self.mascot.play(mood, dpi, reduce_motion);
     }
 
     pub fn track_mascot(&self, gx: f32, gy: f32, dpi: f32) {
