@@ -580,7 +580,6 @@ const EN: &[(&str, &str)] = &[
     ("Jendela ringkas", "Compact window"),
     ("Redup latar", "Backdrop dim"),
     ("Uji Breeze Apps", "Preview Breeze Apps"),
-    ("Cari Aplikasi", "Search Applications"),
 ];
 
 const VI: &[(&str, &str)] = &[
@@ -1141,7 +1140,6 @@ const VI: &[(&str, &str)] = &[
     ("Jendela ringkas", "Khung nổi gọn"),
     ("Redup latar", "Độ tối nền mờ"),
     ("Uji Breeze Apps", "Xem thử Breeze Apps"),
-    ("Cari Aplikasi", "Tìm kiếm ứng dụng"),
 ];
 
 const APP_MENU_VI: &[(&str, &str)] = &[
