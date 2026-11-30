@@ -1,18 +1,18 @@
 {
+  "tag_name": "v1.1.9",
+  "prerelease": false,
+  "draft": false,
   "assets": [
     {
-      "digest": "sha256:5763d62e7cf59cfd2c3777c07f8a7de9df5f86b0ee5457ad0b9550dba928f47b",
-      "name": "BreezeOS-Setup-1.1.8.exe",
-      "browser_download_url": "https://github.com/thanhphong28/BreezeOS-win/releases/download/v1.1.8/BreezeOS-Setup-1.1.8.exe"
+      "digest": "sha256:5870831c9c0590959c80e19b68fece0743e6dbac5712cb809715050a24428760",
+      "name": "BreezeOS-Setup-1.1.9.exe",
+      "browser_download_url": "https://github.com/thanhphong28/BreezeOS-win/releases/download/v1.1.9/BreezeOS-Setup-1.1.9.exe"
     },
     {
-      "digest": "sha256:8c000b98fe4a676234499dccc5e66bcd4007b24a93d70d4bd9df4abf56c69600",
-      "name": "BreezeOS-1.1.8-win-x64.zip",
-      "browser_download_url": "https://github.com/thanhphong28/BreezeOS-win/releases/download/v1.1.8/BreezeOS-1.1.8-win-x64.zip"
+      "digest": "sha256:070e5a6275bac0a6e551e469950e87102661da4f35948ffdf8e971ebe891a9ab",
+      "name": "BreezeOS-1.1.9-win-x64.zip",
+      "browser_download_url": "https://github.com/thanhphong28/BreezeOS-win/releases/download/v1.1.9/BreezeOS-1.1.9-win-x64.zip"
     }
   ],
-  "draft": false,
-  "prerelease": false,
-  "tag_name": "v1.1.8",
-  "html_url": "https://github.com/thanhphong28/BreezeOS-win/releases/tag/v1.1.8"
+  "html_url": "https://github.com/thanhphong28/BreezeOS-win/releases/tag/v1.1.9"
 }
