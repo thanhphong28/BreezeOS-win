@@ -96,6 +96,8 @@ enum Action {
     StartWinKey,
     StartAlign(u8),
     StartPreview,
+    AppsFullscreen(bool),
+    AppsPreview,
     NotchGlow,
     TodoHotkey,
     Close,
@@ -560,6 +562,9 @@ impl Win {
             18 => (8.0, 48.0, " dp"),
             20..=23 => (5.0, 180.0, " mnt"),
             24..=27 => (0.0, 60.0, " mnt"),
+            28 => (50.0, 150.0, "%"),
+            29 => (52.0, 92.0, " dp"),
+            30 => (15.0, 85.0, "%"),
             _ => (0.0, 100.0, "%"),
         }
     }
@@ -1353,6 +1358,33 @@ impl Win {
                     ],
                 ),
             ],
+            10 => {
+                let mut groups = vec![(
+                    None,
+                    vec![
+                        RowDef::Seg(
+                            prefs::tr("Gaya tampilan"),
+                            vec![
+                                (prefs::tr("Mode layar penuh"), Action::AppsFullscreen(true)),
+                                (prefs::tr("Jendela ringkas"), Action::AppsFullscreen(false)),
+                            ],
+                            if s.apps_fullscreen { 0 } else { 1 },
+                        ),
+                        RowDef::Pick(prefs::tr("Uji Breeze Apps"), prefs::tr("Buka sekarang").to_string(), Action::AppsPreview),
+                    ],
+                )];
+                if s.apps_fullscreen {
+                    groups.push((
+                        Some(prefs::tr("Ukuran")),
+                        vec![
+                            RowDef::Slider(prefs::tr("Kecepatan animasi"), s.apps_speed, 28),
+                            RowDef::Slider(prefs::tr("Ukuran ikon"), s.apps_icon_size, 29),
+                            RowDef::Slider(prefs::tr("Redup latar"), s.apps_dim, 30),
+                        ],
+                    ));
+                }
+                groups
+            }
             _ => vec![(
                 None,
                 vec![
@@ -1407,10 +1439,11 @@ impl Win {
         self.text(c, &user, px0 + av + 10.0 * d, py0 + 2.0 * d, 13.5, 600, look.fg, 0.95, 0);
         self.text(c, prefs::tr("Akun Windows"), px0 + av + 10.0 * d, py0 + 20.0 * d, 11.0, 400, look.fg, 0.6, 0);
 
-        let pages: [(&'static str, &'static str, [u8; 3], u8); 10] = [
+        let pages: [(&'static str, &'static str, [u8; 3], u8); 11] = [
             (prefs::tr("Umum"), "\u{E713}", [142, 142, 147], 0),
             (prefs::tr("Deck"), "\u{E7C4}", [10, 132, 255], 1),
             (prefs::tr("Breeze Start"), "\u{E8A9}", [94, 92, 230], 9),
+            (prefs::tr("Breeze Apps"), "\u{E80A}", [48, 176, 199], 10),
             (prefs::tr("Visor"), "\u{E7F4}", [58, 58, 60], 2),
             (prefs::tr("Rail"), "\u{E700}", [90, 200, 250], 3),
             (prefs::tr("Tampilan"), "\u{E790}", [88, 86, 214], 4),
@@ -1640,6 +1673,9 @@ impl Win {
                 18 => s.start_gap = v.clamp(8, 48),
                 20..=23 => s.focus_mins[(id - 20) as usize] = v.clamp(5, 180),
                 24..=27 => s.break_mins[(id - 24) as usize] = v.min(60),
+                28 => s.apps_speed = v.clamp(50, 150),
+                29 => s.apps_icon_size = v.clamp(52, 92),
+                30 => s.apps_dim = v.clamp(15, 85),
                 _ => s.dock_margin = v,
             }
         });
@@ -1827,7 +1863,7 @@ unsafe extern "system" fn proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> 
                         w.search_focus = false;
                     }
                     0x0D => {
-                        if let Some(t) = [0u8, 1, 9, 2, 3, 4, 5, 6, 7, 8].into_iter().find(|i| w.page_matches(*i, "")) {
+                        if let Some(t) = [0u8, 1, 9, 10, 2, 3, 4, 5, 6, 7, 8].into_iter().find(|i| w.page_matches(*i, "")) {
                             w.go(t, true);
                             return;
                         }
@@ -2108,6 +2144,8 @@ unsafe extern "system" fn proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> 
                     prefs::update(|s| s.start_menu = true);
                     crate::startmenu::toggle();
                 }
+                Some(Action::AppsFullscreen(fs)) => prefs::update(|s| s.apps_fullscreen = fs),
+                Some(Action::AppsPreview) => crate::launchpad::toggle(),
                 Some(Action::NotchOn) => prefs::update(|s| s.notch_enabled = !s.notch_enabled),
                 Some(Action::Refraction) => prefs::update(|s| s.refraction = !s.refraction),
                 Some(Action::Anim) => prefs::update(|s| s.anim = !s.anim),

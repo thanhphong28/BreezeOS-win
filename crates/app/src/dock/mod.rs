@@ -254,6 +254,7 @@ pub struct Dock {
     last_apply: Instant,
     last_card: (f32, f32, f32, f32),
     start_open_at_press: bool,
+    apps_open_at_press: bool,
     hover: Option<usize>,
     press: Option<Press>,
     dragging: Option<usize>,
@@ -550,6 +551,7 @@ impl Dock {
                 last_apply: Instant::now(),
                 last_card: (0.0, 0.0, 0.0, 0.0),
                 start_open_at_press: false,
+                apps_open_at_press: false,
                 hover: None,
                 press: None,
                 dragging: None,
@@ -732,7 +734,13 @@ impl Dock {
     }
 
     fn interacting(&self) -> bool {
-        self.tracking || self.preview_hover || self.menu_open || self.dragging.is_some() || self.grace || crate::startmenu::is_open_on(self.area)
+        self.tracking
+            || self.preview_hover
+            || self.menu_open
+            || self.dragging.is_some()
+            || self.grace
+            || crate::startmenu::is_open_on(self.area)
+            || crate::launchpad::is_fullscreen_open_on(self.area)
     }
 
     fn publish_bounds(&self) {
@@ -1371,6 +1379,7 @@ impl Dock {
         } else {
             launch::is_start_open()
         };
+        self.apps_open_at_press = crate::launchpad::is_open_on(self.area);
         if let Some((slot, entry)) = self.entry_at(x) {
             let pinned_item = match entry {
                 Entry::App(i) if self.items.get(i).is_some_and(|it| it.pinned) => Some(i),
@@ -1481,6 +1490,9 @@ impl Dock {
         if !matches!(entry, Entry::Start) {
             crate::startmenu::close();
         }
+        if !matches!(entry, Entry::Launchpad) {
+            crate::launchpad::close();
+        }
         match entry {
             Entry::Start => {
                 if crate::prefs::get().start_menu {
@@ -1496,7 +1508,16 @@ impl Dock {
                     launch::toggle_start(self.start_open_at_press);
                 }
             }
-            Entry::Launchpad => crate::launchpad::toggle(),
+            Entry::Launchpad => {
+                if self.exprs_ok {
+                    self.set_influence(false);
+                }
+                if self.apps_open_at_press {
+                    crate::launchpad::close();
+                } else {
+                    crate::launchpad::toggle_on(self.area);
+                }
+            }
             Entry::App(i) => {
                 let Some(it) = self.items.get(i).cloned() else { return };
                 if it.running() {
@@ -1564,6 +1585,7 @@ impl Dock {
 
     fn open_menu(&mut self, x: f32) {
         crate::startmenu::close();
+        crate::launchpad::close();
         self.menu_open = true;
         self.hide_popups();
         let info = self.menu_info(x);
@@ -1822,7 +1844,7 @@ impl Dock {
                             launch::toggle_start(false);
                         }
                     } else {
-                        crate::launchpad::toggle();
+                        crate::launchpad::toggle_on(self.area);
                     }
                 }
             }

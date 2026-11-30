@@ -234,6 +234,7 @@ fn start_ms(base: u32) -> u32 {
 
 pub fn open_on(area: Area) {
     crate::spotlight::close();
+    crate::launchpad::close();
     let comp = CTL.with(|c| c.borrow().as_ref().map(|c| c.comp.clone()));
     let Some(comp) = comp else { return };
     match create(&comp, area) {

@@ -279,6 +279,7 @@ fn main() {
     switcher::shutdown();
     spotlight::shutdown();
     startmenu::shutdown();
+    launchpad::shutdown();
     stage::shutdown();
     nacre_platform::clipboard::shutdown();
     macshortcuts::shutdown();

@@ -574,6 +574,13 @@ const EN: &[(&str, &str)] = &[
     ("Jarak di atas Deck", "Gap above Breeze Bar"),
     ("Uji Breeze Start", "Preview Breeze Start"),
     ("Buka sekarang", "Open now"),
+    ("Breeze Apps", "Breeze Apps"),
+    ("Gaya tampilan", "Display style"),
+    ("Mode layar penuh", "Fullscreen"),
+    ("Jendela ringkas", "Compact window"),
+    ("Redup latar", "Backdrop dim"),
+    ("Uji Breeze Apps", "Preview Breeze Apps"),
+    ("Cari Aplikasi", "Search Applications"),
 ];
 
 const VI: &[(&str, &str)] = &[
@@ -1128,6 +1135,13 @@ const VI: &[(&str, &str)] = &[
     ("Jarak di atas Deck", "Khoảng cách trên Breeze Bar"),
     ("Uji Breeze Start", "Xem thử Breeze Start"),
     ("Buka sekarang", "Mở ngay"),
+    ("Breeze Apps", "Breeze Apps"),
+    ("Gaya tampilan", "Kiểu hiển thị"),
+    ("Mode layar penuh", "Toàn màn hình"),
+    ("Jendela ringkas", "Khung nổi gọn"),
+    ("Redup latar", "Độ tối nền mờ"),
+    ("Uji Breeze Apps", "Xem thử Breeze Apps"),
+    ("Cari Aplikasi", "Tìm kiếm ứng dụng"),
 ];
 
 const APP_MENU_VI: &[(&str, &str)] = &[
