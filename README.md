@@ -12,7 +12,7 @@
 <p align="center">
   <a href="https://github.com/thanhphong28/BreezeOS-win/releases"><img alt="Lượt tải" src="https://img.shields.io/github/downloads/thanhphong28/BreezeOS-win/total?label=l%C6%B0%E1%BB%A3t%20t%E1%BA%A3i&color=brightgreen"></a>
   <img alt="Windows 11" src="https://img.shields.io/badge/Windows-11-0078D4?logo=windows11&logoColor=white">
-  <img alt="Phiên bản" src="https://img.shields.io/badge/phi%C3%AAn%20b%E1%BA%A3n-1.1.9-0a84ff">
+  <img alt="Phiên bản" src="https://img.shields.io/badge/phi%C3%AAn%20b%E1%BA%A3n-1.1.10-0a84ff">
   <img alt="Rust" src="https://img.shields.io/badge/Vi%E1%BA%BFt%20b%E1%BA%B1ng-Rust-orange?logo=rust">
   <img alt="Ngôn ngữ" src="https://img.shields.io/badge/Ng%C3%B4n%20ng%E1%BB%AF-Ti%E1%BA%BFng%20Vi%E1%BB%87t%20%C2%B7%20English-purple">
   <img alt="Quyền riêng tư" src="https://img.shields.io/badge/thu%20th%E1%BA%ADp%20d%E1%BB%AF%20li%E1%BB%87u-kh%C3%B4ng-success">
@@ -53,7 +53,9 @@ Toàn bộ chương trình là một tệp thực thi thuần bản địa duy n
   <img src="assets/screenshots/desktop.png" alt="Màn hình BreezeOS với Breeze Bar, Upper Bar, Breeze Notch và Tiện ích màn hình" width="900">
 </p>
 
-### 🌟 Điểm nổi bật trên phiên bản 1.1.9
+### 🌟 Điểm nổi bật trên phiên bản 1.1.10
+
+- **Tự động ẩn thông minh trên mọi màn hình khi chụp ảnh màn hình**: Khi chụp màn hình (Snipping Tool, `Win+Shift+S`, `PrtSc`, ZaloCap, ShareX, Lightshot...), mọi thanh đang bật chế độ **Thông minh** (**Upper Bar**, **Breeze Bar**, **Breeze Notch**) tự động ẩn tức thì và loại trừ khỏi khung chụp trên tất cả các màn hình đang mở ứng dụng phóng đại / toàn màn hình — kể cả ở màn hình phụ không đang lấy tiêu điểm.
 
 - **Breeze Mascot thế hệ mới — *Chính Breeze Notch Là Gương Mặt Sống***: Biến toàn bộ viên nang đen tuyền của Breeze Notch thành gương mặt mascot cỡ lớn sắc nét (loại bỏ hoàn toàn nền phủ xanh và khung lồng nhỏ), kết hợp **6 dáng mắt lụa ngọc trai cỡ lớn** (Mochi tròn, mắt cười `◠`, sao 4 cánh Breeze `✦`, tim hồng san hô `♥`, mắt nheo tinh nghịch `◣ ◢`, mắt thư giãn `︶`), **5 dáng miệng biểu cảm** (`◡`, `ω`, `▽`, `o`, `～`), má hồng san hô, tia sao `✦` điểm xuyết ở thái dương cùng **hiệu ứng xoay mặt cầu 2.5D đuổi theo con trỏ chuột thời gian thực** ở 120Hz/240Hz DWM GPU.
 

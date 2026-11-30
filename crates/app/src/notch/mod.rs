@@ -257,11 +257,15 @@ pub fn tasks_changed() {
     }
 }
 
+static LAST_SHOT: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
 fn on_windows_changed() {
+    let shot = overlap::screenshot_active(std::process::id());
+    let ms = if LAST_SHOT.swap(shot, Ordering::Relaxed) != shot || shot { 1 } else { 150 };
     let list: Vec<isize> = NOTCHES.lock().map(|g| g.clone()).unwrap_or_default();
     for h in list {
         if h != 0 {
-            timer(HWND(h as *mut _), T_WINCHG, 150);
+            timer(HWND(h as *mut _), T_WINCHG, ms);
         }
     }
 }
@@ -454,6 +458,8 @@ pub struct Notch {
     shown: bool,
     starting: bool,
     overlap: overlap::Overlap,
+    shot_hide: bool,
+    capture_excl: bool,
     grace: bool,
     edge_armed: bool,
     strip: Option<Strip>,
@@ -630,6 +636,8 @@ impl Notch {
                 shown: true,
                 starting: true,
                 overlap: overlap::Overlap::default(),
+                shot_hide: false,
+                capture_excl: false,
                 grace: false,
                 edge_armed: false,
                 strip: None,
@@ -2745,6 +2753,33 @@ impl Notch {
         self.render();
     }
 
+    fn sync_overlap(&mut self) -> bool {
+        let pid = std::process::id();
+        let rect = self.pill_screen_rect();
+        let shot = overlap::screenshot_active(pid);
+        let mut mon_ov = overlap::evaluate_monitor(pid, rect, self.area);
+        if mon_ov.fullscreen && crate::prefs::get().above_fullscreen {
+            mon_ov = overlap::Overlap { overlapped: false, fullscreen: false };
+        }
+        let want_excl = self.vis == Vis::AutoHide && (mon_ov.overlapped || mon_ov.fullscreen);
+        if want_excl != self.capture_excl {
+            self.capture_excl = overlap::set_capture_excluded(self.hwnd, want_excl);
+        }
+        let (ov, sh) = if shot && self.vis == Vis::AutoHide {
+            (mon_ov, mon_ov.overlapped || mon_ov.fullscreen)
+        } else {
+            let mut ov = overlap::evaluate(tracker::external_foreground(), pid, rect, self.area);
+            if ov.fullscreen && crate::prefs::get().above_fullscreen {
+                ov = overlap::Overlap { overlapped: false, fullscreen: false };
+            }
+            (ov, false)
+        };
+        let changed = ov != self.overlap || sh != self.shot_hide;
+        self.overlap = ov;
+        self.shot_hide = sh;
+        changed
+    }
+
     fn update_visibility(&mut self) {
         let inputs = Inputs {
             overlapped: self.overlap.overlapped,
@@ -2754,9 +2789,9 @@ impl Notch {
             fullscreen: self.overlap.fullscreen,
             revealing: !self.overlap.fullscreen && (self.pills.current(self.now_ms()).is_some() || self.mascot_on || self.charging_fresh),
         };
-        let hide = self.off || should_hide(self.vis, &inputs);
+        let hide = self.off || self.shot_hide || should_hide(self.vis, &inputs);
         if let Some(s) = &self.strip {
-            s.set_visible(!self.overlap.fullscreen && !self.off);
+            s.set_visible(!self.overlap.fullscreen && !self.shot_hide && !self.off);
         }
         if hide && self.shown {
             self.shown = false;
@@ -2765,8 +2800,26 @@ impl Notch {
             if let Some(sh) = &self.shadow {
                 sh.stage_y(y, 0.95, 90);
             }
-            timer(self.hwnd, T_HIDEWIN, 550);
+            if self.shot_hide {
+                kill(self.hwnd, T_HIDEWIN);
+                if let Some(sh) = &self.shadow {
+                    sh.set_visible(false);
+                }
+                unsafe {
+                    let _ = ShowWindow(self.hwnd, SW_HIDE);
+                }
+            } else {
+                timer(self.hwnd, T_HIDEWIN, 550);
+            }
             log::line("notch", "sembunyi");
+        } else if self.shot_hide {
+            kill(self.hwnd, T_HIDEWIN);
+            if let Some(sh) = &self.shadow {
+                sh.set_visible(false);
+            }
+            unsafe {
+                let _ = ShowWindow(self.hwnd, SW_HIDE);
+            }
         } else if !hide && !self.shown {
             self.shown = true;
             kill(self.hwnd, T_HIDEWIN);
@@ -2825,8 +2878,9 @@ impl Notch {
         self.publish_notch();
         let _ = self.body.panel.set_params(body::glass_params(self.size.radius));
         self.body.paint_ears(self.tier);
+        self.sync_overlap();
         if let Some(sh) = &self.shadow {
-            sh.set_visible(self.shown && !self.off);
+            sh.set_visible(self.shown && !self.off && !self.shot_hide);
         }
         self.update_visibility();
         self.sync_download_watch();
@@ -2972,12 +3026,7 @@ impl Notch {
                 }
             }
             T_WINCHG => {
-                let mut ov = overlap::evaluate(tracker::external_foreground(), std::process::id(), self.pill_screen_rect(), self.area);
-                if ov.fullscreen && crate::prefs::get().above_fullscreen {
-                    ov = overlap::Overlap { overlapped: false, fullscreen: false };
-                }
-                if ov != self.overlap {
-                    self.overlap = ov;
+                if self.sync_overlap() {
                     self.update_visibility();
                     self.sync_visualizer();
                 }

@@ -260,6 +260,8 @@ pub struct Dock {
     starting: bool,
     revealing: bool,
     overlap: Overlap,
+    shot_hide: bool,
+    capture_excl: bool,
     grace: bool,
     edge_armed: bool,
     menu_open: bool,
@@ -308,18 +310,25 @@ pub fn request_appbar_resync() {
 
 static PENDING_AT: std::sync::Mutex<Option<std::time::Instant>> = std::sync::Mutex::new(None);
 static LAST_FG: AtomicIsize = AtomicIsize::new(0);
+static LAST_SHOT: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
 fn on_windows_changed() {
     let docks = all_docks();
     if docks.is_empty() {
         return;
     }
+    let shot = overlap::screenshot_active(std::process::id());
+    let shot_chg = LAST_SHOT.swap(shot, Ordering::Relaxed) != shot;
     let fg = tracker::external_foreground();
     let switched = LAST_FG.swap(fg, Ordering::Relaxed) != fg;
     let mut g = PENDING_AT.lock().unwrap_or_else(|e| e.into_inner());
     let since = *g.get_or_insert_with(std::time::Instant::now);
     drop(g);
-    let ms = nacre_core::visibility::settle::delay(since.elapsed().as_millis() as u64, switched);
+    let ms = if shot || shot_chg {
+        1
+    } else {
+        nacre_core::visibility::settle::delay(since.elapsed().as_millis() as u64, switched)
+    };
     for h in docks {
         timer(HWND(h as *mut _), TIMER_WINDOWS, ms as u32);
     }
@@ -534,6 +543,8 @@ impl Dock {
                 starting: true,
                 revealing: false,
                 overlap: Overlap::default(),
+                shot_hide: false,
+                capture_excl: false,
                 grace: false,
                 edge_armed: false,
                 menu_open: false,
@@ -732,7 +743,7 @@ impl Dock {
             return;
         }
         if let Some(s) = &self.strip {
-            s.set_visible(!self.overlap.fullscreen);
+            s.set_visible(!self.overlap.fullscreen && !self.shot_hide);
         }
     }
 
@@ -740,6 +751,30 @@ impl Dock {
         if let Ok(v) = f32_ref(y) {
             if self.stage_anim.SetFinalValue(&v).is_ok() {
                 let _ = self.stage.StartAnimation(&HSTRING::from("Offset.Y"), &self.stage_anim);
+            }
+        }
+    }
+
+    fn sync_overlap(&mut self) {
+        let pid = std::process::id();
+        let rect = self.card_screen_rect();
+        let shot = overlap::screenshot_active(pid);
+        let mut mon_ov = overlap::evaluate_monitor(pid, rect, self.area);
+        if mon_ov.fullscreen && crate::prefs::get().above_fullscreen {
+            mon_ov = overlap::Overlap { overlapped: false, fullscreen: false };
+        }
+        let want_excl = self.opts.mode == Mode::AutoHide && (mon_ov.overlapped || mon_ov.fullscreen);
+        if want_excl != self.capture_excl {
+            self.capture_excl = overlap::set_capture_excluded(self.hwnd, want_excl);
+        }
+        if shot && self.opts.mode == Mode::AutoHide {
+            self.overlap = mon_ov;
+            self.shot_hide = mon_ov.overlapped || mon_ov.fullscreen;
+        } else {
+            self.shot_hide = false;
+            self.overlap = overlap::evaluate(tracker::external_foreground(), pid, rect, self.area);
+            if self.overlap.fullscreen && crate::prefs::get().above_fullscreen {
+                self.overlap = overlap::Overlap { overlapped: false, fullscreen: false };
             }
         }
     }
@@ -753,14 +788,26 @@ impl Dock {
             fullscreen: self.overlap.fullscreen,
             revealing: self.revealing,
         };
-        let hide = self.off || should_hide(self.opts.mode, &inputs);
+        let hide = self.off || self.shot_hide || should_hide(self.opts.mode, &inputs);
         self.sync_strip();
         if hide && self.shown {
             self.shown = false;
             self.hide_popups();
             self.animate_stage(self.win.1 as f32 + 8.0);
-            timer(self.hwnd, TIMER_HIDEWIN, 500);
+            if self.shot_hide {
+                kill(self.hwnd, TIMER_HIDEWIN);
+                unsafe {
+                    let _ = ShowWindow(self.hwnd, SW_HIDE);
+                }
+            } else {
+                timer(self.hwnd, TIMER_HIDEWIN, 500);
+            }
             log::line("dock", "sembunyi");
+        } else if self.shot_hide {
+            kill(self.hwnd, TIMER_HIDEWIN);
+            unsafe {
+                let _ = ShowWindow(self.hwnd, SW_HIDE);
+            }
         } else if !hide && !self.shown {
             self.shown = true;
             kill(self.hwnd, TIMER_HIDEWIN);
@@ -793,10 +840,7 @@ impl Dock {
             self.signature = sig;
             self.rebuild();
         }
-        self.overlap = overlap::evaluate(tracker::external_foreground(), std::process::id(), self.card_screen_rect(), self.area);
-        if self.overlap.fullscreen && crate::prefs::get().above_fullscreen {
-            self.overlap = overlap::Overlap { overlapped: false, fullscreen: false };
-        }
+        self.sync_overlap();
         self.update_visibility();
     }
 
@@ -1091,6 +1135,7 @@ impl Dock {
             } else if was_appbar {
                 nacre_platform::shell::appbar::release_bottom_if(self.hwnd);
             }
+            self.sync_overlap();
             self.sync_strip();
             self.update_visibility();
             log::line("dock", &format!("perilaku → {mode:?} cadangan={appbar}"));

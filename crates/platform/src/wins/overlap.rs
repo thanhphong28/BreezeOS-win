@@ -1,10 +1,15 @@
 use std::ffi::c_void;
-use windows::Win32::Foundation::{HWND, RECT};
+use std::sync::OnceLock;
+use windows::core::{w, BOOL};
+use windows::Win32::Foundation::{HWND, LPARAM, RECT};
 use windows::Win32::Graphics::Dwm::{DwmGetWindowAttribute, DWMWA_CLOAKED, DWMWA_EXTENDED_FRAME_BOUNDS};
 use windows::Win32::Graphics::Gdi::{GetMonitorInfoW, MonitorFromWindow, MONITORINFO, MONITOR_DEFAULTTONEAREST};
+use windows::Win32::System::Registry::{RegGetValueW, HKEY_LOCAL_MACHINE, RRF_RT_REG_SZ};
 use windows::Win32::UI::WindowsAndMessaging::{
-    GetClassNameW, GetWindowLongW, GetWindowRect, GetWindowThreadProcessId, IsIconic, IsWindow, IsWindowVisible,
-    IsZoomed, GWL_EXSTYLE, GWL_STYLE, WS_CAPTION, WS_EX_TOOLWINDOW, WS_THICKFRAME,
+    EnumWindows, GetClassNameW, GetWindowLongW, GetWindowRect, GetWindowThreadProcessId, IsIconic, IsWindow,
+    IsWindowVisible, IsZoomed, SetWindowDisplayAffinity, GWL_EXSTYLE, GWL_STYLE, WDA_EXCLUDEFROMCAPTURE, WDA_NONE,
+    WS_CAPTION, WS_EX_APPWINDOW, WS_EX_LAYERED, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_EX_TRANSPARENT,
+    WS_THICKFRAME,
 };
 
 const EDGE_SLACK: i32 = 2;
@@ -78,7 +83,8 @@ pub fn evaluate(fg: isize, own_pid: u32, dock: (i32, i32, i32, i32), area: nacre
         if pid == own_pid || is_shell_class(&class_of(h)) {
             return none;
         }
-        if GetWindowLongW(h, GWL_EXSTYLE) as u32 & WS_EX_TOOLWINDOW.0 != 0 {
+        let ex = GetWindowLongW(h, GWL_EXSTYLE) as u32;
+        if ex & WS_EX_TOOLWINDOW.0 != 0 && ex & WS_EX_APPWINDOW.0 == 0 {
             return none;
         }
         let Some(mut r) = frame_rect(h) else { return none };
@@ -87,11 +93,11 @@ pub fn evaluate(fg: isize, own_pid: u32, dock: (i32, i32, i32, i32), area: nacre
         r.top -= area.y;
         r.bottom -= area.y;
         let dock = (dock.0 - area.x, dock.1 - area.y, dock.2 - area.x, dock.3 - area.y);
+        let frame = (r.left, r.top, r.right, r.bottom);
         let (cx, cy) = ((r.left + r.right) / 2, (r.top + r.bottom) / 2);
-        if cx < 0 || cy < 0 || cx >= screen.0 || cy >= screen.1 {
+        if !covers(frame, screen) && (cx < 0 || cy < 0 || cx >= screen.0 || cy >= screen.1) {
             return none;
         }
-        let frame = (r.left, r.top, r.right, r.bottom);
         let style = GetWindowLongW(h, GWL_STYLE) as u32;
         let zoomed = IsZoomed(h).as_bool();
         let caption = style & WS_CAPTION.0 == WS_CAPTION.0;
@@ -104,6 +110,217 @@ pub fn evaluate(fg: isize, own_pid: u32, dock: (i32, i32, i32, i32), area: nacre
         let hit = r.bottom > dock.1 && r.top < dock.3 && r.right > dock.0 && r.left < dock.2;
         Overlap { overlapped: hit, fullscreen: false }
     }
+}
+
+fn is_cloaked(h: HWND) -> bool {
+    let mut cloaked = 0u32;
+    unsafe { DwmGetWindowAttribute(h, DWMWA_CLOAKED, &mut cloaked as *mut u32 as *mut c_void, 4).is_ok() && cloaked != 0 }
+}
+
+fn exe_file_of_pid(pid: u32) -> Option<String> {
+    let path = super::enumerate::exe_path_of_pid(pid)?;
+    Some(path.rsplit('\\').next().unwrap_or("").to_ascii_lowercase())
+}
+
+fn monitor_size_of(h: HWND) -> Option<(i32, i32, i32, i32)> {
+    unsafe {
+        let m = MonitorFromWindow(h, MONITOR_DEFAULTTONEAREST);
+        let mut mi = MONITORINFO { cbSize: std::mem::size_of::<MONITORINFO>() as u32, ..Default::default() };
+        GetMonitorInfoW(m, &mut mi)
+            .as_bool()
+            .then(|| (mi.rcMonitor.left, mi.rcMonitor.top, mi.rcMonitor.right - mi.rcMonitor.left, mi.rcMonitor.bottom - mi.rcMonitor.top))
+    }
+}
+
+pub fn is_screenshot_overlay_meta(
+    exe_file: &str,
+    class: &str,
+    caption: bool,
+    thickframe: bool,
+    topmost: bool,
+    covers_mon: bool,
+    w: i32,
+    h: i32,
+) -> bool {
+    if class == "ScreenClippingWindow" {
+        return true;
+    }
+    if matches!(exe_file, "zalocap.exe" | "screenclippinghost.exe") && w >= 200 && h >= 36 {
+        return true;
+    }
+    if !covers_mon || (caption && thickframe && !topmost) {
+        return false;
+    }
+    matches!(
+        exe_file,
+        "snippingtool.exe"
+            | "screensketch.exe"
+            | "lightshot.exe"
+            | "sharex.exe"
+            | "flameshot.exe"
+            | "snipaste.exe"
+            | "pixpin.exe"
+            | "picpick.exe"
+            | "greenshot.exe"
+    )
+}
+
+pub fn screenshot_active(own_pid: u32) -> bool {
+    struct Ctx {
+        own_pid: u32,
+        active: bool,
+    }
+    unsafe extern "system" fn cb(h: HWND, lp: LPARAM) -> BOOL {
+        let ctx = &mut *(lp.0 as *mut Ctx);
+        if !IsWindowVisible(h).as_bool() || IsIconic(h).as_bool() || is_cloaked(h) {
+            return BOOL(1);
+        }
+        let mut pid = 0u32;
+        GetWindowThreadProcessId(h, Some(&mut pid));
+        if pid == 0 || pid == ctx.own_pid {
+            return BOOL(1);
+        }
+        let Some(r) = frame_rect(h) else { return BOOL(1) };
+        let (w, ht) = (r.right - r.left, r.bottom - r.top);
+        if w < 200 || ht < 36 {
+            return BOOL(1);
+        }
+        let cls = class_of(h);
+        if cls == "ScreenClippingWindow" {
+            ctx.active = true;
+            return BOOL(0);
+        }
+        let covers_mon = monitor_size_of(h)
+            .map(|(mx, my, mw, mh)| covers((r.left - mx, r.top - my, r.right - mx, r.bottom - my), (mw, mh)))
+            .unwrap_or(false);
+        let style = GetWindowLongW(h, GWL_STYLE) as u32;
+        let ex = GetWindowLongW(h, GWL_EXSTYLE) as u32;
+        let caption = style & WS_CAPTION.0 == WS_CAPTION.0;
+        let thickframe = style & WS_THICKFRAME.0 == WS_THICKFRAME.0;
+        let topmost = ex & WS_EX_TOPMOST.0 != 0;
+        if !covers_mon && !topmost {
+            return BOOL(1);
+        }
+        if let Some(exe) = exe_file_of_pid(pid) {
+            if is_screenshot_overlay_meta(&exe, &cls, caption, thickframe, topmost, covers_mon, w, ht) {
+                ctx.active = true;
+                return BOOL(0);
+            }
+        }
+        BOOL(1)
+    }
+    let mut ctx = Ctx { own_pid, active: false };
+    unsafe {
+        let _ = EnumWindows(Some(cb), LPARAM(&mut ctx as *mut Ctx as isize));
+    }
+    ctx.active
+}
+
+pub fn evaluate_monitor(own_pid: u32, dock: (i32, i32, i32, i32), area: nacre_core::display::Area) -> Overlap {
+    struct Ctx {
+        own_pid: u32,
+        area: nacre_core::display::Area,
+        top_hwnd: isize,
+    }
+    unsafe extern "system" fn cb(h: HWND, lp: LPARAM) -> BOOL {
+        let ctx = &mut *(lp.0 as *mut Ctx);
+        if !IsWindowVisible(h).as_bool() || IsIconic(h).as_bool() || is_cloaked(h) {
+            return BOOL(1);
+        }
+        let mut pid = 0u32;
+        GetWindowThreadProcessId(h, Some(&mut pid));
+        if pid == 0 || pid == ctx.own_pid {
+            return BOOL(1);
+        }
+        let cls = class_of(h);
+        if is_shell_class(&cls) || super::tracker::is_transient_shell_class(&cls) {
+            return BOOL(1);
+        }
+        let ex = GetWindowLongW(h, GWL_EXSTYLE) as u32;
+        let app_win = ex & WS_EX_APPWINDOW.0 != 0;
+        if (ex & WS_EX_TOOLWINDOW.0 != 0 && !app_win)
+            || (ex & WS_EX_NOACTIVATE.0 != 0 && !app_win)
+            || (ex & WS_EX_TRANSPARENT.0 != 0 && ex & WS_EX_LAYERED.0 != 0)
+        {
+            return BOOL(1);
+        }
+        let Some(r) = frame_rect(h) else { return BOOL(1) };
+        let (w, ht) = (r.right - r.left, r.bottom - r.top);
+        if w < 120 || ht < 80 {
+            return BOOL(1);
+        }
+        let screen = ctx.area.size();
+        let local = (r.left - ctx.area.x, r.top - ctx.area.y, r.right - ctx.area.x, r.bottom - ctx.area.y);
+        let (cx, cy) = ((local.0 + local.2) / 2, (local.1 + local.3) / 2);
+        let covers_area = covers(local, screen);
+        if !covers_area && (cx < 0 || cy < 0 || cx >= screen.0 || cy >= screen.1) {
+            return BOOL(1);
+        }
+        let style = GetWindowLongW(h, GWL_STYLE) as u32;
+        let caption = style & WS_CAPTION.0 == WS_CAPTION.0;
+        let thickframe = style & WS_THICKFRAME.0 == WS_THICKFRAME.0;
+        let topmost = ex & WS_EX_TOPMOST.0 != 0;
+        if let Some(exe) = exe_file_of_pid(pid) {
+            if matches!(
+                exe.as_str(),
+                "conhost.exe"
+                    | "shellexperiencehost.exe"
+                    | "searchhost.exe"
+                    | "textinputhost.exe"
+                    | "startmenuexperiencehost.exe"
+                    | "systemsettingsbroker.exe"
+            ) || (exe == "explorer.exe" && cls != "CabinetWClass" && cls != "ExploreWClass")
+                || is_screenshot_overlay_meta(&exe, &cls, caption, thickframe, topmost, covers_area, w, ht)
+            {
+                return BOOL(1);
+            }
+        }
+        ctx.top_hwnd = h.0 as isize;
+        BOOL(0)
+    }
+    let mut ctx = Ctx { own_pid, area, top_hwnd: 0 };
+    unsafe {
+        let _ = EnumWindows(Some(cb), LPARAM(&mut ctx as *mut Ctx as isize));
+    }
+    if ctx.top_hwnd != 0 {
+        evaluate(ctx.top_hwnd, own_pid, dock, area)
+    } else {
+        Overlap::default()
+    }
+}
+
+fn supports_exclude_from_capture() -> bool {
+    static OK: OnceLock<bool> = OnceLock::new();
+    *OK.get_or_init(|| unsafe {
+        let mut buf = [0u16; 32];
+        let mut bytes = (buf.len() * 2) as u32;
+        if RegGetValueW(
+            HKEY_LOCAL_MACHINE,
+            w!("SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion"),
+            w!("CurrentBuildNumber"),
+            RRF_RT_REG_SZ,
+            None,
+            Some(buf.as_mut_ptr() as *mut c_void),
+            Some(&mut bytes),
+        )
+        .is_err()
+        {
+            return false;
+        }
+        let len = buf.iter().position(|&c| c == 0).unwrap_or(buf.len());
+        String::from_utf16_lossy(&buf[..len]).trim().parse::<u32>().unwrap_or(0) >= 19041
+    })
+}
+
+pub fn set_capture_excluded(hwnd: HWND, exclude: bool) -> bool {
+    if hwnd.0.is_null() || !supports_exclude_from_capture() {
+        return false;
+    }
+    let mode = if exclude { WDA_EXCLUDEFROMCAPTURE } else { WDA_NONE };
+    unsafe {
+        let _ = SetWindowDisplayAffinity(hwnd, mode);
+    }
+    exclude
 }
 
 fn exclusive_fullscreen() -> bool {
@@ -148,5 +365,17 @@ mod tests {
     #[test]
     fn small_window_is_not_fullscreen() {
         assert!(!is_fullscreen((100, 100, 900, 700), SCREEN, FULL_WORK, false, true, true));
+    }
+
+    #[test]
+    fn detects_screenshot_overlays_without_matching_editor_windows() {
+        assert!(is_screenshot_overlay_meta("zalocap.exe", "Qt5QWindowIcon", false, false, true, true, 1920, 1080));
+        assert!(is_screenshot_overlay_meta("screenclippinghost.exe", "Windows.UI.Core.CoreWindow", false, false, true, false, 360, 56));
+        assert!(is_screenshot_overlay_meta("snippingtool.exe", "WinUIDesktopWin32WindowClass", false, false, true, true, 1920, 1080));
+        assert!(is_screenshot_overlay_meta("sharex.exe", "WindowsForms10.Window.8.app", false, false, true, true, 3840, 1080));
+        // Normal Snipping Tool or ShareX editor window (even maximized) has caption + thickframe and is not topmost:
+        assert!(!is_screenshot_overlay_meta("snippingtool.exe", "WinUIDesktopWin32WindowClass", true, true, false, true, 1920, 1080));
+        assert!(!is_screenshot_overlay_meta("sharex.exe", "WindowsForms10.Window.8.app", true, true, false, true, 1920, 1080));
+        assert!(!is_screenshot_overlay_meta("msedge.exe", "Chrome_WidgetWin_1", false, false, false, true, 1920, 1080));
     }
 }

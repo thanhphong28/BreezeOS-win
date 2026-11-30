@@ -18,6 +18,8 @@ const HIDDEN_EXES: &[&str] = &[
     "textinputhost.exe",
     "startmenuexperiencehost.exe",
     "systemsettingsbroker.exe",
+    "zalocap.exe",
+    "screenclippinghost.exe",
 ];
 
 fn text_of(hwnd: HWND) -> String {

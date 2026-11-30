@@ -82,6 +82,9 @@ fn raise(h: isize) {
 }
 
 pub fn raise_all() {
+    if nacre_platform::wins::overlap::screenshot_active(std::process::id()) {
+        return;
+    }
     let mut v: Vec<isize> = Vec::new();
     unsafe {
         let _ = EnumWindows(Some(collect), LPARAM(&mut v as *mut _ as isize));

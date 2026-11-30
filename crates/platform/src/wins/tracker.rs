@@ -161,14 +161,11 @@ unsafe extern "system" fn callback(
             f(event, hwnd.0 as isize);
         }
     }
-    if event == EVENT_OBJECT_UNCLOAKED {
-        return;
-    }
     if event == EVENT_OBJECT_LOCATIONCHANGE && hwnd != GetForegroundWindow() {
         return;
     }
     let own = std::process::id();
-    if event == EVENT_SYSTEM_FOREGROUND {
+    if event == EVENT_SYSTEM_FOREGROUND || (event == EVENT_OBJECT_UNCLOAKED && hwnd == GetForegroundWindow()) {
         if let Some(valid) = normalize_external(hwnd, own).or_else(|| normalize_external(GetForegroundWindow(), own)) {
             let h = valid.0 as isize;
             focus_map().get_or_insert_with(HashMap::new).insert(h, now_ms());

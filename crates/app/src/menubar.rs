@@ -39,6 +39,7 @@ const WM_POWERBROADCAST_MSG: u32 = 0x0218;
 const WM_RAIL_EDGE: u32 = WM_APP + 76;
 static RAIL_SMART: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 static RAIL_EDGE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+static RAIL_SHOT: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 // (hwnd, left, right, top, zone height) of every Upper Bar, used by the mouse hook for Smart reveal.
 static RAIL_ZONES: std::sync::Mutex<Vec<(isize, i32, i32, i32, i32)>> = std::sync::Mutex::new(Vec::new());
 static RAIL_EDGE_WHO: std::sync::atomic::AtomicIsize = std::sync::atomic::AtomicIsize::new(0);
@@ -95,6 +96,7 @@ struct Bar {
     fullscreen: bool,
     edge: bool,
     smart_hidden: bool,
+    capture_excl: bool,
     slot: Option<usize>,
 }
 
@@ -158,7 +160,10 @@ fn noop_fg() {
 unsafe extern "system" fn ll_mouse(code: i32, wp: WPARAM, lp: LPARAM) -> LRESULT {
     if code >= 0 {
         let m = wp.0 as u32;
-        if m == WM_MOUSEMOVE && RAIL_SMART.load(std::sync::atomic::Ordering::Relaxed) {
+        if m == WM_MOUSEMOVE
+            && RAIL_SMART.load(std::sync::atomic::Ordering::Relaxed)
+            && !RAIL_SHOT.load(std::sync::atomic::Ordering::Relaxed)
+        {
             let pt = (*(lp.0 as *const MSLLHOOKSTRUCT)).pt;
             let o = std::sync::atomic::Ordering::Relaxed;
             let (who, y, zone) = RAIL_ZONES
@@ -203,17 +208,20 @@ fn loc_hook(ev: u32, hwnd: isize) {
         && (matches!(
             ev,
             tracker::EV_FOREGROUND
+                | tracker::EV_SHOW
                 | tracker::EV_CLOAKED
+                | tracker::EV_UNCLOAKED
                 | tracker::EV_MINIMIZE_START
                 | tracker::EV_MINIMIZE_END
                 | tracker::EV_DESTROY
                 | tracker::EV_MOVESIZE_END
         ) || (ev == tracker::EV_LOCATION && hwnd == focus::foreground()))
     {
+        let ms = if nacre_platform::wins::overlap::screenshot_active(std::process::id()) { 15 } else { 200 };
         CTL.with(|c| {
             if let Some(ctl) = c.borrow().as_ref() {
                 unsafe {
-                    SetTimer(Some(ctl.hwnd), T_FS, 200, None);
+                    SetTimer(Some(ctl.hwnd), T_FS, ms, None);
                 }
             }
         });
@@ -457,6 +465,7 @@ fn create(comp: &Compositor, slot: Option<usize>) -> windows_core::Result<Box<Ba
         fullscreen: false,
         edge: false,
         smart_hidden: false,
+        capture_excl: false,
         slot,
     });
     bar.apply_bg();
@@ -470,6 +479,7 @@ unsafe extern "system" fn ctl_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM)
             LRESULT(0)
         }
         WM_APPCHG => {
+            each_bar(|b| b.check_fullscreen());
             SetTimer(Some(hwnd), T_APP, 90, None);
             LRESULT(0)
         }
@@ -638,8 +648,16 @@ impl Bar {
     }
 
     fn check_fullscreen(&mut self) {
+        let pid = std::process::id();
+        let shot = nacre_platform::wins::overlap::screenshot_active(pid);
+        RAIL_SHOT.store(shot, std::sync::atomic::Ordering::Relaxed);
         let fg = tracker::external_foreground();
-        let full = fg != 0 && is_fullscreen(fg, self.area) && !prefs::get().above_fullscreen;
+        let full = if shot {
+            !prefs::get().above_fullscreen
+                && nacre_platform::wins::overlap::evaluate_monitor(pid, (0, 0, 0, 0), self.area).fullscreen
+        } else {
+            fg != 0 && is_fullscreen(fg, self.area) && !prefs::get().above_fullscreen
+        };
         if full != self.fullscreen {
             self.fullscreen = full;
             if full {
@@ -672,13 +690,26 @@ impl Bar {
     }
 
     fn apply_visibility(&mut self) {
+        let pid = std::process::id();
         let smart = prefs::get().rail == Behavior::Smart;
+        let shot = nacre_platform::wins::overlap::screenshot_active(pid);
+        RAIL_SHOT.store(shot, std::sync::atomic::Ordering::Relaxed);
+        let bar_rect = (self.area.x, self.area.y, self.area.right(), self.area.y + self.h);
+        let mon_ov = nacre_platform::wins::overlap::evaluate_monitor(pid, bar_rect, self.area);
+        let want_excl = smart && (mon_ov.overlapped || (mon_ov.fullscreen && !prefs::get().above_fullscreen));
+        if want_excl != self.capture_excl {
+            self.capture_excl = nacre_platform::wins::overlap::set_capture_excluded(self.popup.hwnd, want_excl);
+        }
         let mut hide_smart = false;
         if smart && !self.fullscreen {
-            let fg = tracker::external_foreground();
-            let ov = nacre_platform::wins::overlap::evaluate(fg, std::process::id(), (self.area.x, self.area.y, self.area.right(), self.area.y + self.h), self.area);
-            let busy = self.open.is_some() || self.tracking || self.edge;
-            hide_smart = ov.overlapped && !busy;
+            if shot {
+                hide_smart = mon_ov.overlapped || (mon_ov.fullscreen && !prefs::get().above_fullscreen);
+            } else {
+                let fg = tracker::external_foreground();
+                let ov = nacre_platform::wins::overlap::evaluate(fg, pid, bar_rect, self.area);
+                let busy = self.open.is_some() || self.tracking || self.edge;
+                hide_smart = ov.overlapped && !busy;
+            }
         }
         let want = !self.fullscreen && !hide_smart;
         self.smart_hidden = hide_smart;
