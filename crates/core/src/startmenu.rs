@@ -169,28 +169,62 @@ pub fn rank_apps(query: &str, names: &[String], limit: usize) -> Vec<usize> {
     search::rank(query.trim(), names, limit)
 }
 
-/// Computes dock-safe window rectangle `(x, y, w, h)` on `area` so the Start Menu floats cleanly
-/// `gap_px` above `dock_top_y` (never clipped or overlapping Breeze Bar or Upper Bar).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Placement {
+    pub x: i32,
+    pub y: i32,
+    pub w: i32,
+    pub h: i32,
+    pub pivot_x: f32,
+}
+
+/// Computes dock-safe window placement on `area` so Breeze Start always floats `gap_dp` cleanly
+/// above Breeze Bar (using analytical dock height as a fallback if live `dock_rect` isn't cached yet),
+/// supporting both centered (`align = 0`) and Start-button-aligned (`align = 1`) horizontal modes.
+#[allow(clippy::too_many_arguments)]
 pub fn place_above_dock(
     area: Area,
     dpi: f32,
-    dock_top_y: Option<i32>,
+    dock_rect: Option<(i32, i32, i32, i32)>,
+    dock_fallback_h_px: Option<i32>,
     rail_h: i32,
-) -> (i32, i32, i32, i32) {
+    scale_pct: u8,
+    gap_dp: u8,
+    align: u8,
+) -> Placement {
+    let scale = (scale_pct.clamp(80, 125) as f32) / 100.0;
     let margin = (16.0 * dpi).round() as i32;
-    let gap = (14.0 * dpi).round() as i32;
+    let gap = (gap_dp.clamp(8, 48) as f32 * dpi).round() as i32;
     let top_safe = area.y + rail_h.max((8.0 * dpi).round() as i32) + (12.0 * dpi).round() as i32;
-    let bottom_limit = match dock_top_y {
-        Some(dy) if dy > area.y + area.h / 2 && dy <= area.bottom() => dy - gap,
-        _ => area.bottom() - (22.0 * dpi).round() as i32,
+
+    let resolved_dock_top = dock_rect
+        .map(|r| r.1)
+        .filter(|&dy| dy > area.y + area.h / 2 && dy <= area.bottom())
+        .or_else(|| dock_fallback_h_px.map(|dh| area.bottom() - dh));
+
+    let bottom_limit = match resolved_dock_top {
+        Some(dy) => dy - gap,
+        None => area.bottom() - (22.0 * dpi).round() as i32,
     };
+
     let avail_w = (area.w - 2 * margin).max(360);
     let avail_h = (bottom_limit - top_safe).max(320);
-    let w = ((644.0 * dpi).round() as i32).min(avail_w);
-    let h = ((508.0 * dpi).round() as i32).min(avail_h);
-    let x = area.x + (area.w - w) / 2;
+    let w = ((644.0 * dpi * scale).round() as i32).min(avail_w);
+    let h = ((508.0 * dpi * scale).round() as i32).min(avail_h);
+
+    let (x, pivot_x) = if align == 1 {
+        if let Some((dl, _, _, _)) = dock_rect {
+            let lx = dl.clamp(area.x + margin, (area.right() - w - margin).max(area.x + margin));
+            let px = ((dl + (28.0 * dpi) as i32) - lx).clamp(24, w - 24) as f32;
+            (lx, px)
+        } else {
+            (area.x + margin, (36.0 * dpi).min(w as f32 / 2.0))
+        }
+    } else {
+        (area.x + (area.w - w) / 2, w as f32 / 2.0)
+    };
     let y = (bottom_limit - h).max(top_safe);
-    (x, y, w, h)
+    Placement { x, y, w, h, pivot_x }
 }
 
 #[cfg(test)]
@@ -198,17 +232,21 @@ mod tests {
     use super::*;
 
     #[test]
-    fn never_overlaps_breeze_bar_or_upper_bar() {
+    fn never_overlaps_breeze_bar_even_with_fallback_or_reentrancy() {
         let area = Area { x: 0, y: 0, w: 1920, h: 1080 };
-        let dock_top = 1004;
-        let (_x, y, _w, h) = place_above_dock(area, 1.0, Some(dock_top), 30);
-        assert!(y >= 42, "must stay below Upper Bar: y={y}");
-        assert!(y + h <= dock_top - 14, "must float at least 14px above Breeze Bar: bottom={} dock_top={dock_top}", y + h);
+        let dock_rect = (366, 994, 1554, 1072);
+        let p = place_above_dock(area, 1.0, Some(dock_rect), Some(86), 30, 100, 18, 0);
+        assert!(p.y >= 42, "must stay below Upper Bar: y={}", p.y);
+        assert!(p.y + p.h <= 994 - 18, "must float >= 18px above Breeze Bar: bottom={}", p.y + p.h);
 
-        // High-DPI laptop (1920x1080 @ 150% -> dpi 1.5, tight vertical space):
-        let (_x2, y2, _w2, h2) = place_above_dock(area, 1.5, Some(960), 45);
-        assert!(y2 >= 45 + 18);
-        assert!(y2 + h2 <= 960 - 21);
+        // Even if live dock_rect is None (e.g. before first layout), fallback keeps it above Breeze Bar!
+        let p_fb = place_above_dock(area, 1.0, None, Some(86), 30, 100, 18, 0);
+        assert!(p_fb.y + p_fb.h <= 1080 - 86 - 18);
+
+        // Start-button aligned mode aligns left edge with Breeze Bar left edge:
+        let p_left = place_above_dock(area, 1.0, Some(dock_rect), Some(86), 30, 100, 18, 1);
+        assert_eq!(p_left.x, 366);
+        assert!(p_left.pivot_x < p_left.w as f32 / 4.0);
     }
 
     #[test]

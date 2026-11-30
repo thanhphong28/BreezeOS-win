@@ -19,8 +19,8 @@ use windows::core::w;
 use windows::Foundation::TimeSpan;
 use windows::UI::Color;
 use windows::UI::Composition::{
-    CompositionDrawingSurface, CompositionEasingFunction, CompositionObject, CompositionStretch, Compositor,
-    ContainerVisual,
+    AnimationDelayBehavior, CompositionDrawingSurface, CompositionEasingFunction, CompositionObject,
+    CompositionStretch, Compositor, ContainerVisual,
 };
 use windows::Win32::Foundation::{HINSTANCE, HWND, LPARAM, LRESULT, WPARAM};
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
@@ -85,6 +85,13 @@ struct Ctl {
     comp: Compositor,
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum StageAnim {
+    None,
+    Open,
+    Section,
+}
+
 struct StartWin {
     popup: Popup,
     comp: Compositor,
@@ -92,6 +99,7 @@ struct StartWin {
     area: Area,
     dpi: f32,
     size: (f32, f32),
+    pivot_x: f32,
     apps: Vec<App>,
     app_pairs: Vec<(String, String)>,
     names: Vec<String>,
@@ -219,6 +227,11 @@ pub fn toggle_on(area: Area) {
     open_on(area);
 }
 
+fn start_ms(base: u32) -> u32 {
+    let sp = prefs::get().start_speed.clamp(50, 150) as u64;
+    (base as u64 * 100 / sp).clamp(60, 900) as u32
+}
+
 pub fn open_on(area: Area) {
     crate::spotlight::close();
     let comp = CTL.with(|c| c.borrow().as_ref().map(|c| c.comp.clone()));
@@ -226,19 +239,22 @@ pub fn open_on(area: Area) {
     match create(&comp, area) {
         Ok(mut w) => {
             w.rebuild();
-            w.render();
+            w.render_with(StageAnim::Open);
             let hwnd = w.popup.hwnd;
             let root = w.popup.root().clone();
             let (pw, ph) = w.size;
+            let pivot_x = w.pivot_x;
+            let dpi = w.dpi;
             IS_OPEN.store(true, Ordering::Relaxed);
             START.with(|c| *c.borrow_mut() = Some(w));
+            crate::dock::recheck_visibility();
             unsafe {
                 let _ = ShowWindow(hwnd, SW_SHOW);
                 let _ = SetForegroundWindow(hwnd);
                 let _ = SetFocus(Some(hwnd));
             }
             crate::topmost::request_raise();
-            animate_open(&comp, &root, pw, ph);
+            animate_open(&comp, &root, pw, ph, pivot_x, dpi);
             let h = START_CTL.load(Ordering::Relaxed);
             if h != 0 {
                 apps::refresh(move || unsafe {
@@ -250,30 +266,46 @@ pub fn open_on(area: Area) {
     }
 }
 
-fn animate_open(comp: &Compositor, root: &ContainerVisual, w: f32, h: f32) {
-    if prefs::get().reduce_motion {
+fn animate_open(comp: &Compositor, root: &ContainerVisual, _w: f32, h: f32, pivot_x: f32, dpi: f32) {
+    if prefs::get().reduce_motion || !prefs::get().anim {
         let _ = root.SetOpacity(1.0);
         let _ = root.SetScale(Vector3 { X: 1.0, Y: 1.0, Z: 1.0 });
+        let _ = root.SetOffset(Vector3 { X: 0.0, Y: 0.0, Z: 0.0 });
         return;
     }
+    let total_ms = start_ms(390);
+    let fade_ms = start_ms(250);
     let go = || -> windows_core::Result<()> {
-        root.SetCenterPoint(Vector3 { X: w / 2.0, Y: h, Z: 0.0 })?;
-        let ease: CompositionEasingFunction =
-            comp.CreateCubicBezierEasingFunction(Vector2 { X: 0.18, Y: 0.88 }, Vector2 { X: 0.22, Y: 1.0 })?.cast()?;
-        let dur = TimeSpan { Duration: 165 * 10_000 };
+        root.SetCenterPoint(Vector3 { X: pivot_x, Y: h, Z: 0.0 })?;
+        let spring_out: CompositionEasingFunction =
+            comp.CreateCubicBezierEasingFunction(Vector2 { X: 0.16, Y: 1.0 }, Vector2 { X: 0.30, Y: 1.0 })?.cast()?;
+        let soft_settle: CompositionEasingFunction =
+            comp.CreateCubicBezierEasingFunction(Vector2 { X: 0.25, Y: 0.1 }, Vector2 { X: 0.25, Y: 1.0 })?.cast()?;
+
         let o = comp.CreateScalarKeyFrameAnimation()?;
         o.InsertKeyFrame(0.0, 0.0)?;
-        o.InsertKeyFrameWithEasingFunction(1.0, 1.0, &ease)?;
-        o.SetDuration(dur)?;
+        o.InsertKeyFrameWithEasingFunction(1.0, 1.0, &spring_out)?;
+        o.SetDuration(TimeSpan { Duration: fade_ms as i64 * 10_000 })?;
         root.cast::<CompositionObject>()?.StartAnimation(&HSTRING::from("Opacity"), &o)?;
+
+        let dur = TimeSpan { Duration: total_ms as i64 * 10_000 };
         let s = comp.CreateVector3KeyFrameAnimation()?;
-        s.InsertKeyFrame(0.0, Vector3 { X: 0.94, Y: 0.92, Z: 1.0 })?;
-        s.InsertKeyFrameWithEasingFunction(1.0, Vector3 { X: 1.0, Y: 1.0, Z: 1.0 }, &ease)?;
+        s.InsertKeyFrame(0.0, Vector3 { X: 0.87, Y: 0.83, Z: 1.0 })?;
+        s.InsertKeyFrameWithEasingFunction(0.68, Vector3 { X: 1.012, Y: 1.014, Z: 1.0 }, &spring_out)?;
+        s.InsertKeyFrameWithEasingFunction(1.0, Vector3 { X: 1.0, Y: 1.0, Z: 1.0 }, &soft_settle)?;
         s.SetDuration(dur)?;
-        root.cast::<CompositionObject>()?.StartAnimation(&HSTRING::from("Scale"), &s)
+        root.cast::<CompositionObject>()?.StartAnimation(&HSTRING::from("Scale"), &s)?;
+
+        let off = comp.CreateVector3KeyFrameAnimation()?;
+        off.InsertKeyFrame(0.0, Vector3 { X: 0.0, Y: 30.0 * dpi, Z: 0.0 })?;
+        off.InsertKeyFrameWithEasingFunction(0.68, Vector3 { X: 0.0, Y: -2.2 * dpi, Z: 0.0 }, &spring_out)?;
+        off.InsertKeyFrameWithEasingFunction(1.0, Vector3 { X: 0.0, Y: 0.0, Z: 0.0 }, &soft_settle)?;
+        off.SetDuration(dur)?;
+        root.cast::<CompositionObject>()?.StartAnimation(&HSTRING::from("Offset"), &off)
     };
     let _ = go();
     let _ = root.SetOpacity(1.0);
+    let _ = root.SetOffset(Vector3 { X: 0.0, Y: 0.0, Z: 0.0 });
 }
 
 pub fn close() {
@@ -282,7 +314,7 @@ pub fn close() {
     if let Some(s) = s {
         crate::dock::recheck_visibility();
         finish_closing();
-        if prefs::get().reduce_motion {
+        if prefs::get().reduce_motion || !prefs::get().anim {
             let h = s.popup.hwnd;
             drop(s);
             unsafe {
@@ -291,17 +323,35 @@ pub fn close() {
             sys::trim_later(3500);
             return;
         }
+        let close_ms = start_ms(215);
         let root = s.popup.root().clone();
-        let (w, h) = s.size;
-        let _ = root.SetCenterPoint(Vector3 { X: w / 2.0, Y: h, Z: 0.0 });
-        let _ = crate::motion::vec3(&s.comp, &root, "Scale", Vector3 { X: 1.0, Y: 1.0, Z: 1.0 }, Vector3 { X: 0.96, Y: 0.94, Z: 1.0 }, 105);
-        let _ = crate::motion::scalar(&s.comp, &root, "Opacity", 1.0, 0.0, 95);
+        let (_w, h) = s.size;
+        let dpi = s.dpi;
+        let pivot_x = s.pivot_x;
+        let _ = root.SetCenterPoint(Vector3 { X: pivot_x, Y: h, Z: 0.0 });
+        let _ = crate::motion::vec3(
+            &s.comp,
+            &root,
+            "Scale",
+            Vector3 { X: 1.0, Y: 1.0, Z: 1.0 },
+            Vector3 { X: 0.90, Y: 0.87, Z: 1.0 },
+            close_ms,
+        );
+        let _ = crate::motion::vec3(
+            &s.comp,
+            &root,
+            "Offset",
+            Vector3 { X: 0.0, Y: 0.0, Z: 0.0 },
+            Vector3 { X: 0.0, Y: 22.0 * dpi, Z: 0.0 },
+            close_ms,
+        );
+        let _ = crate::motion::scalar(&s.comp, &root, "Opacity", 1.0, 0.0, (close_ms * 88 / 100).max(60));
         let _ = root.SetOpacity(0.0);
         CLOSING.with(|c| *c.borrow_mut() = Some(s));
         let ctl = CTL.with(|c| c.borrow().as_ref().map(|c| c.hwnd));
         if let Some(ch) = ctl {
             unsafe {
-                SetTimer(Some(ch), T_FINISH, 115, None);
+                SetTimer(Some(ch), T_FINISH, close_ms + 20, None);
             }
         }
     }
@@ -330,15 +380,24 @@ fn finish_closing() {
     }
 }
 
+fn compute_placement(area: Area, dpi: f32) -> nacre_core::startmenu::Placement {
+    let s = prefs::get();
+    let dock_rect = if s.dock_enabled { crate::dock::card_rect_on(area) } else { None };
+    let dock_fb = s
+        .dock_enabled
+        .then(|| ((s.dock_margin as f32 + s.dock_size as f32 + 30.0) * dpi).round() as i32);
+    let rail_h = if s.menubar { (30.0 * dpi).round() as i32 } else { 0 };
+    place_above_dock(area, dpi, dock_rect, dock_fb, rail_h, s.start_scale, s.start_gap, s.start_align)
+}
+
 fn create(comp: &Compositor, area: Area) -> windows_core::Result<Box<StartWin>> {
     let mon = nacre_platform::monitors::list()
         .into_iter()
         .find(|m| m.area == area)
         .unwrap_or_else(nacre_platform::monitors::under_cursor);
     let dpi = mon.scale() * prefs::ui_scale();
-    let dock_top = crate::dock::card_top_on(mon.area);
-    let rail_h = if prefs::get().menubar { (30.0 * dpi).round() as i32 } else { 0 };
-    let (wx, wy, ww, wh) = place_above_dock(mon.area, dpi, dock_top, rail_h);
+    let pl = compute_placement(mon.area, dpi);
+    let (wx, wy, ww, wh) = (pl.x, pl.y, pl.w, pl.h);
     let rad = (24.0 * dpi * prefs::round(prefs::Role::Dock)).clamp(12.0 * dpi, 32.0 * dpi);
     let glass = prefs::glass((ww as f32, wh as f32), rad, prefs::Role::Dock);
     let mut popup = Popup::new_with(comp, w!("BreezeOSStartMenu"), Some(start_proc), WINDOW_EX_STYLE(0), glass, true)?;
@@ -369,6 +428,7 @@ fn create(comp: &Compositor, area: Area) -> windows_core::Result<Box<StartWin>> 
         area: mon.area,
         dpi,
         size: (ww as f32, wh as f32),
+        pivot_x: pl.pivot_x,
         apps,
         app_pairs,
         names,
@@ -571,6 +631,49 @@ impl StartWin {
     }
 
     fn render(&mut self) {
+        self.render_with(StageAnim::None);
+    }
+
+    fn animate_stage_vis(&self, vis: &ContainerVisual, anim: StageAnim) {
+        if anim == StageAnim::None || prefs::get().reduce_motion || !prefs::get().anim {
+            return;
+        }
+        let d = self.dpi;
+        let (delay_ms, dur_ms, dy, op0) = match anim {
+            StageAnim::Open => (start_ms(38), start_ms(340), 15.0 * d, 0.0),
+            StageAnim::Section => (0, start_ms(210), 9.0 * d, 0.28),
+            StageAnim::None => return,
+        };
+        let go = || -> windows_core::Result<()> {
+            let ease: CompositionEasingFunction =
+                self.comp.CreateCubicBezierEasingFunction(Vector2 { X: 0.16, Y: 1.0 }, Vector2 { X: 0.30, Y: 1.0 })?.cast()?;
+            let dur = TimeSpan { Duration: dur_ms as i64 * 10_000 };
+            let obj = vis.cast::<CompositionObject>()?;
+
+            let o = self.comp.CreateScalarKeyFrameAnimation()?;
+            o.InsertKeyFrame(0.0, op0)?;
+            o.InsertKeyFrameWithEasingFunction(1.0, 1.0, &ease)?;
+            o.SetDuration(dur)?;
+            if delay_ms > 0 {
+                o.SetDelayTime(TimeSpan { Duration: delay_ms as i64 * 10_000 })?;
+                o.SetDelayBehavior(AnimationDelayBehavior::SetInitialValueBeforeDelay)?;
+            }
+            obj.StartAnimation(&HSTRING::from("Opacity"), &o)?;
+
+            let off = self.comp.CreateVector3KeyFrameAnimation()?;
+            off.InsertKeyFrame(0.0, Vector3 { X: 0.0, Y: dy, Z: 0.0 })?;
+            off.InsertKeyFrameWithEasingFunction(1.0, Vector3 { X: 0.0, Y: 0.0, Z: 0.0 }, &ease)?;
+            off.SetDuration(dur)?;
+            if delay_ms > 0 {
+                off.SetDelayTime(TimeSpan { Duration: delay_ms as i64 * 10_000 })?;
+                off.SetDelayBehavior(AnimationDelayBehavior::SetInitialValueBeforeDelay)?;
+            }
+            obj.StartAnimation(&HSTRING::from("Offset"), &off)
+        };
+        let _ = go();
+    }
+
+    fn render_with(&mut self, anim: StageAnim) {
         let content = self.popup.content.clone();
         if let Ok(k) = content.Children() {
             let _ = k.RemoveAll();
@@ -727,6 +830,7 @@ impl StartWin {
                     let _ = grid_clip_vis.SetClip(&ic);
                 }
                 let _ = body.Children().and_then(|k| k.InsertAtTop(&grid_clip_vis));
+                self.animate_stage_vis(&grid_clip_vis, anim);
 
                 let idxs = self.grid_idxs.clone();
                 for (pos, &app_i) in idxs.iter().enumerate() {
@@ -985,7 +1089,7 @@ fn execute(run: Run) {
             }
             Place::BreezeSettings => {
                 if let Some(comp) = CTL.with(|c| c.borrow().as_ref().map(|c| c.comp.clone())) {
-                    crate::settings_win::open(&comp);
+                    crate::settings_win::open_tab(&comp, 9);
                 }
             }
             Place::WinSettings => launch::open("ms-settings:"),
@@ -1092,7 +1196,7 @@ unsafe extern "system" fn start_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARA
                         let i = SECTIONS.iter().position(|&x| x == s.section).unwrap_or(0);
                         s.section = SECTIONS[(i + 1) % SECTIONS.len()];
                         s.rebuild();
-                        s.render();
+                        s.render_with(StageAnim::Section);
                     }
                 });
                 return LRESULT(0);
@@ -1192,9 +1296,11 @@ unsafe extern "system" fn start_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARA
                     }
                     Hit::Section(sec) => {
                         s.confirm = None;
-                        s.section = sec;
-                        s.rebuild();
-                        s.render();
+                        if s.section != sec {
+                            s.section = sec;
+                            s.rebuild();
+                            s.render_with(StageAnim::Section);
+                        }
                         Run::None
                     }
                     Hit::Place(pl) => Run::Place(pl),

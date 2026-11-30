@@ -44,6 +44,7 @@ pub const WM_ICONS: u32 = WM_APP + 3;
 pub const WM_APPBAR_SYNC: u32 = WM_APP + 4;
 const STRIP_ENTER: u32 = WM_APP + 5;
 const STRIP_LEAVE: u32 = WM_APP + 6;
+const WM_RECHECK_VIS: u32 = WM_APP + 7;
 const WM_MOUSELEAVE: u32 = 0x02A3;
 const WM_SETTINGCHANGE: u32 = 0x001A;
 const WM_POWERBROADCAST: u32 = 0x0218;
@@ -69,6 +70,7 @@ const WM_DPICHANGED: u32 = 0x02E0;
 
 static DOCK_HWND: AtomicIsize = AtomicIsize::new(0);
 static DOCKS: std::sync::Mutex<Vec<isize>> = std::sync::Mutex::new(Vec::new());
+static DOCK_BOUNDS: std::sync::Mutex<Vec<(isize, nacre_core::display::Area, (i32, i32, i32, i32))>> = std::sync::Mutex::new(Vec::new());
 static BUSY: AtomicBool = AtomicBool::new(false);
 
 fn all_docks() -> Vec<isize> {
@@ -308,18 +310,15 @@ pub fn request_appbar_resync() {
     }
 }
 
-pub fn card_top_on(area: nacre_core::display::Area) -> Option<i32> {
-    for h in all_docks() {
-        if let Some(Some(top)) = with_dock(HWND(h as *mut _), |d| (!d.off && d.area == area).then(|| d.card_screen_rect().1)) {
-            return Some(top);
-        }
-    }
-    None
+pub fn card_rect_on(area: nacre_core::display::Area) -> Option<(i32, i32, i32, i32)> {
+    DOCK_BOUNDS.lock().ok()?.iter().find(|(_, a, _)| *a == area).map(|(_, _, r)| *r)
 }
 
 pub fn recheck_visibility() {
     for h in all_docks() {
-        with_dock(HWND(h as *mut _), |d| d.update_visibility());
+        unsafe {
+            let _ = PostMessageW(Some(HWND(h as *mut _)), WM_RECHECK_VIS, WPARAM(0), LPARAM(0));
+        }
     }
 }
 
@@ -641,6 +640,7 @@ impl Dock {
         }
         let _ = self._surface.root.SetSize(windows_numerics::Vector2 { X: w as f32, Y: self.win.1 as f32 });
         self.place_strip();
+        self.publish_bounds();
         log::line(
             "dock",
             &format!("jendela=({},{})-({},{}) layar={}x{} dpi={}", self.win_pos.0, self.win_pos.1, self.win_pos.0 + w, self.win_pos.1 + self.win.1, self.screen.0, self.screen.1, self.dpi),
@@ -733,6 +733,16 @@ impl Dock {
 
     fn interacting(&self) -> bool {
         self.tracking || self.preview_hover || self.menu_open || self.dragging.is_some() || self.grace || crate::startmenu::is_open_on(self.area)
+    }
+
+    fn publish_bounds(&self) {
+        if let Ok(mut g) = DOCK_BOUNDS.lock() {
+            let me = self.hwnd.0 as isize;
+            g.retain(|e| e.0 != me);
+            if !self.off {
+                g.push((me, self.area, self.card_screen_rect()));
+            }
+        }
     }
 
     fn card_screen_rect(&self) -> (i32, i32, i32, i32) {
@@ -1131,6 +1141,7 @@ impl Dock {
                 self.reserve_strip();
             }
             log::line("dock", if self.off { "dinonaktifkan" } else { "diaktifkan" });
+            self.publish_bounds();
             self.update_visibility();
         }
         let (mode, appbar) = (s.dock.mode(), s.dock.reserves());
@@ -1473,6 +1484,9 @@ impl Dock {
         match entry {
             Entry::Start => {
                 if crate::prefs::get().start_menu {
+                    if self.exprs_ok {
+                        self.set_influence(false);
+                    }
                     if self.start_open_at_press {
                         crate::startmenu::close();
                     } else {
@@ -2130,6 +2144,10 @@ unsafe extern "system" fn proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> 
             timer(hwnd, TIMER_APPBAR, 400);
             LRESULT(0)
         }
+        WM_RECHECK_VIS => {
+            with_dock(hwnd, |d| d.update_visibility());
+            LRESULT(0)
+        }
         WM_DROPFILES => {
             let h = windows::Win32::UI::Shell::HDROP(wp.0 as *mut _);
             with_dock(hwnd, |d| d.on_drop(h));
@@ -2191,6 +2209,9 @@ unsafe extern "system" fn proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> 
             nacre_platform::shell::appbar::release_bottom_if(hwnd);
             if let Ok(mut g) = DOCKS.lock() {
                 g.retain(|h| *h != hwnd.0 as isize);
+            }
+            if let Ok(mut b) = DOCK_BOUNDS.lock() {
+                b.retain(|e| e.0 != hwnd.0 as isize);
             }
             if DOCK_HWND.load(Ordering::Relaxed) == hwnd.0 as isize {
                 DOCK_HWND.store(0, Ordering::Relaxed);

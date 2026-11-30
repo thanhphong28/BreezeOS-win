@@ -93,6 +93,9 @@ enum Action {
     PillDevices,
     WinNotifications,
     StartMenu,
+    StartWinKey,
+    StartAlign(u8),
+    StartPreview,
     NotchGlow,
     TodoHotkey,
     Close,
@@ -292,21 +295,26 @@ thread_local! {
 }
 
 pub fn open(comp: &Compositor) {
+    open_tab(comp, 0);
+}
+
+pub fn open_tab(comp: &Compositor, tab: u8) {
     let existing = WIN.with(|w| w.borrow().as_ref().map(|b| b.popup.hwnd));
     if let Some(h) = existing {
+        with_win(|w| w.go(tab, true));
         unsafe {
             let _ = SetWindowPos(h, Some(HWND_TOPMOST), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
             let _ = SetForegroundWindow(h);
         }
         return;
     }
-    match create(comp) {
+    match create(comp, tab) {
         Ok(()) => log::line("settings", "dibuka"),
         Err(e) => log::line("settings", &format!("gagal: {e}")),
     }
 }
 
-fn create(comp: &Compositor) -> windows_core::Result<()> {
+fn create(comp: &Compositor, init_tab: u8) -> windows_core::Result<()> {
     let glass = side_glass(prefs::glass((10.0, 10.0), SIDE_RADIUS, Role::Themed));
     let mut popup = Popup::new(comp, w!("BreezeOSSettings"), Some(proc), WINDOW_EX_STYLE(0), glass)?;
     let mon = nacre_platform::monitors::under_cursor();
@@ -318,7 +326,7 @@ fn create(comp: &Compositor) -> windows_core::Result<()> {
     };
     let _ = popup.panel.set_tier(tier);
     let _ = popup.panel.set_radius(24.0 * dpi);
-    let mut win = Box::new(Win { popup, gfx, comp: comp.clone(), dpi, size: (0.0, 0.0), regions: vec![], cache: HashMap::new(), dragging: None, side: vec![], side_hover: None, side_scroll: 0.0, side_view: (0.0, 0.0), side_bar: None, side_drag: None, press: None, tab: 0, scroll: 0.0, content_h: 0.0, history: vec![0], hpos: 0, search: String::new(), search_focus: false, thumbs: HashMap::new(), edit: None, edit_buf: String::new(), rec_hotkey: false, frame: None, frame_key: (0, 0, false) });
+    let mut win = Box::new(Win { popup, gfx, comp: comp.clone(), dpi, size: (0.0, 0.0), regions: vec![], cache: HashMap::new(), dragging: None, side: vec![], side_hover: None, side_scroll: 0.0, side_view: (0.0, 0.0), side_bar: None, side_drag: None, press: None, tab: init_tab, scroll: 0.0, content_h: 0.0, history: vec![init_tab], hpos: 0, search: String::new(), search_focus: false, thumbs: HashMap::new(), edit: None, edit_buf: String::new(), rec_hotkey: false, frame: None, frame_key: (0, 0, false) });
     if let Some(t) = std::env::var("NACRE_TEST_PAGE").ok().and_then(|v| v.parse::<u8>().ok()) {
         win.tab = t;
         win.history = vec![t];
@@ -547,6 +555,9 @@ impl Win {
             13 => (0.0, 40.0, " dp"),
             14 => (70.0, 180.0, "%"),
             15 => (70.0, 160.0, "%"),
+            16 => (50.0, 150.0, "%"),
+            17 => (80.0, 125.0, "%"),
+            18 => (8.0, 48.0, " dp"),
             20..=23 => (5.0, 180.0, " mnt"),
             24..=27 => (0.0, 60.0, " mnt"),
             _ => (0.0, 100.0, "%"),
@@ -1319,6 +1330,29 @@ impl Win {
                     RowDef::Pick(prefs::tr("Widget desktop"), prefs::tr("Tambah widget").to_string(), Action::WidgetGallery),
                 ],
             )],
+            9 => vec![
+                (
+                    None,
+                    vec![
+                        RowDef::Toggle(prefs::tr("Aktifkan Breeze Start"), s.start_menu, Action::StartMenu),
+                        RowDef::Toggle(prefs::tr("Buka dengan tombol Win"), s.start_win_key, Action::StartWinKey),
+                        RowDef::Seg(
+                            prefs::tr("Posisi horizontal"),
+                            vec![(prefs::tr("Tengah"), Action::StartAlign(0)), (prefs::tr("Ikuti tombol Start"), Action::StartAlign(1))],
+                            s.start_align.min(1) as usize,
+                        ),
+                        RowDef::Pick(prefs::tr("Uji Breeze Start"), prefs::tr("Buka sekarang").to_string(), Action::StartPreview),
+                    ],
+                ),
+                (
+                    Some(prefs::tr("Ukuran")),
+                    vec![
+                        RowDef::Slider(prefs::tr("Kecepatan animasi"), s.start_speed, 16),
+                        RowDef::Slider(prefs::tr("Ukuran menu"), s.start_scale, 17),
+                        RowDef::Slider(prefs::tr("Jarak di atas Deck"), s.start_gap, 18),
+                    ],
+                ),
+            ],
             _ => vec![(
                 None,
                 vec![
@@ -1373,9 +1407,10 @@ impl Win {
         self.text(c, &user, px0 + av + 10.0 * d, py0 + 2.0 * d, 13.5, 600, look.fg, 0.95, 0);
         self.text(c, prefs::tr("Akun Windows"), px0 + av + 10.0 * d, py0 + 20.0 * d, 11.0, 400, look.fg, 0.6, 0);
 
-        let pages: [(&'static str, &'static str, [u8; 3], u8); 9] = [
+        let pages: [(&'static str, &'static str, [u8; 3], u8); 10] = [
             (prefs::tr("Umum"), "\u{E713}", [142, 142, 147], 0),
             (prefs::tr("Deck"), "\u{E7C4}", [10, 132, 255], 1),
+            (prefs::tr("Breeze Start"), "\u{E8A9}", [94, 92, 230], 9),
             (prefs::tr("Visor"), "\u{E7F4}", [58, 58, 60], 2),
             (prefs::tr("Rail"), "\u{E700}", [90, 200, 250], 3),
             (prefs::tr("Tampilan"), "\u{E790}", [88, 86, 214], 4),
@@ -1600,6 +1635,9 @@ impl Win {
                 13 => s.island_gap = v,
                 14 => s.notch_height = v,
                 15 => s.rail_scale = v,
+                16 => s.start_speed = v.clamp(50, 150),
+                17 => s.start_scale = v.clamp(80, 125),
+                18 => s.start_gap = v.clamp(8, 48),
                 20..=23 => s.focus_mins[(id - 20) as usize] = v.clamp(5, 180),
                 24..=27 => s.break_mins[(id - 24) as usize] = v.min(60),
                 _ => s.dock_margin = v,
@@ -1789,7 +1827,7 @@ unsafe extern "system" fn proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> 
                         w.search_focus = false;
                     }
                     0x0D => {
-                        if let Some(t) = (0u8..8).find(|i| w.page_matches(*i, "")) {
+                        if let Some(t) = [0u8, 1, 9, 2, 3, 4, 5, 6, 7, 8].into_iter().find(|i| w.page_matches(*i, "")) {
                             w.go(t, true);
                             return;
                         }
@@ -2064,6 +2102,12 @@ unsafe extern "system" fn proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> 
                 Some(Action::Clock24) => prefs::update(|s| s.clock_24h = !s.clock_24h),
                 Some(Action::DockOn) => prefs::update(|s| s.dock_enabled = !s.dock_enabled),
                 Some(Action::StartMenu) => prefs::update(|s| s.start_menu = !s.start_menu),
+                Some(Action::StartWinKey) => prefs::update(|s| s.start_win_key = !s.start_win_key),
+                Some(Action::StartAlign(a)) => prefs::update(|s| s.start_align = a.min(1)),
+                Some(Action::StartPreview) => {
+                    prefs::update(|s| s.start_menu = true);
+                    crate::startmenu::toggle();
+                }
                 Some(Action::NotchOn) => prefs::update(|s| s.notch_enabled = !s.notch_enabled),
                 Some(Action::Refraction) => prefs::update(|s| s.refraction = !s.refraction),
                 Some(Action::Anim) => prefs::update(|s| s.anim = !s.anim),

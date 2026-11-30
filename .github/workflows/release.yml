@@ -7,9 +7,9 @@ on:
   workflow_dispatch:
     inputs:
       version:
-        description: "Phiên bản cần đóng gói (ví dụ: 1.1.11)"
+        description: "Phiên bản cần đóng gói (ví dụ: 1.1.12)"
         required: false
-        default: "1.1.11"
+        default: "1.1.12"
 
 permissions:
   contents: write

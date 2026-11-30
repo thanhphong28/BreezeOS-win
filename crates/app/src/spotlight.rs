@@ -168,7 +168,8 @@ fn ensure_key_hook() {
 
 fn sync_start_hotkey() {
     use std::sync::atomic::Ordering::Relaxed;
-    let want = prefs::get().start_menu;
+    let s = prefs::get();
+    let want = s.start_menu && s.start_win_key;
     if START_KEY_ON.swap(want, Relaxed) != want {
         WIN_SOLO.store(false, Relaxed);
         ensure_key_hook();

@@ -564,6 +564,16 @@ const EN: &[(&str, &str)] = &[
     ("Mulai Ulang", "Restart"),
     ("Matikan", "Shut Down"),
     ("Tidak ada hasil cocok", "No matching items"),
+    ("Breeze Start", "Breeze Start"),
+    ("Aktifkan Breeze Start", "Enable Breeze Start"),
+    ("Buka dengan tombol Win", "Open with Windows key"),
+    ("Posisi horizontal", "Horizontal alignment"),
+    ("Tengah", "Center"),
+    ("Ikuti tombol Start", "Align to Start button"),
+    ("Ukuran menu", "Menu size"),
+    ("Jarak di atas Deck", "Gap above Breeze Bar"),
+    ("Uji Breeze Start", "Preview Breeze Start"),
+    ("Buka sekarang", "Open now"),
 ];
 
 const VI: &[(&str, &str)] = &[
@@ -1108,6 +1118,16 @@ const VI: &[(&str, &str)] = &[
     ("Mulai Ulang", "Khởi động lại"),
     ("Matikan", "Tắt máy"),
     ("Tidak ada hasil cocok", "Không tìm thấy kết quả phù hợp"),
+    ("Breeze Start", "Breeze Start"),
+    ("Aktifkan Breeze Start", "Bật Menu Start của BreezeOS"),
+    ("Buka dengan tombol Win", "Mở bằng phím Windows (Win)"),
+    ("Posisi horizontal", "Vị trí ngang trên màn hình"),
+    ("Tengah", "Căn giữa"),
+    ("Ikuti tombol Start", "Theo nút Start"),
+    ("Ukuran menu", "Kích thước menu"),
+    ("Jarak di atas Deck", "Khoảng cách trên Breeze Bar"),
+    ("Uji Breeze Start", "Xem thử Breeze Start"),
+    ("Buka sekarang", "Mở ngay"),
 ];
 
 const APP_MENU_VI: &[(&str, &str)] = &[
