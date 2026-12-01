@@ -82,8 +82,8 @@ pub fn is_open() -> bool {
 
 pub fn close() {
     if let Some(mut s) = TRAY_POP.with(|c| c.borrow_mut().take()) {
-        if let Some((m, _)) = s.ctx_menu.take() {
-            m.close();
+        if let Some((mut m, _)) = s.ctx_menu.take() {
+            m.destroy();
         }
         let h = s.popup.hwnd;
         drop(s);
@@ -414,8 +414,8 @@ unsafe extern "system" fn tp_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
                 let Some((_, idx)) = s.hits.iter().rfind(|(r, _)| hit(*r, x, y)).copied() else {
                     return;
                 };
-                if let Some((old, _)) = s.ctx_menu.take() {
-                    old.close();
+                if let Some((mut old, _)) = s.ctx_menu.take() {
+                    old.destroy();
                 }
                 let (sx, sy) = (s.popup.rect.0 + x.round() as i32, s.popup.rect.1 + y.round() as i32);
                 let items = vec![
@@ -424,8 +424,16 @@ unsafe extern "system" fn tp_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
                     MItem::separator(),
                     MItem::action(3, prefs::tr("Keluar dari aplikasi"), true),
                 ];
-                if let Ok(m) = Menu::open(&s.comp, hwnd, sx, sy, s.dpi, items) {
-                    s.ctx_menu = Some((m, idx));
+                let tier = {
+                    let c = sys::conditions();
+                    if !c.transparency || c.battery_saver || c.remote_session { Tier::Solid } else { Tier::Full }
+                };
+                if let Ok(mut m) = Menu::new(&s.comp, hwnd, s.dpi, tier) {
+                    if m.show_card(&s.comp, &s.gfx, items, sx, sy, false).is_ok() {
+                        s.ctx_menu = Some((m, idx));
+                    } else {
+                        m.destroy();
+                    }
                 }
             });
             LRESULT(0)
@@ -437,8 +445,8 @@ unsafe extern "system" fn tp_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
                 Quit(TrayItem),
             }
             let act = with_tp(|s| {
-                let idx = s.ctx_menu.take().map(|(m, i)| {
-                    m.close();
+                let idx = s.ctx_menu.take().map(|(mut m, i)| {
+                    m.destroy();
                     i
                 })?;
                 let item = s.items.get(idx)?.clone();
@@ -469,8 +477,8 @@ unsafe extern "system" fn tp_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
         }
         m if m == MENU_CLOSE => {
             with_tp(|s| {
-                if let Some((m, _)) = s.ctx_menu.take() {
-                    m.close();
+                if let Some((mut m, _)) = s.ctx_menu.take() {
+                    m.destroy();
                 }
             });
             LRESULT(0)
