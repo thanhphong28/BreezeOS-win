@@ -27,8 +27,10 @@ use windows_numerics::{Vector2, Vector3};
 
 const WM_TRAY_ICON: u32 = WM_APP + 210;
 const WM_TRAY_CLOSE: u32 = WM_APP + 211;
+const WM_TRAY_NATIVE_CTX: u32 = WM_APP + 212;
 const WM_MOUSELEAVE_TM: u32 = 0x02A3;
 const T_DRAIN: usize = 1;
+const T_WATCH_CTX: usize = 2;
 
 const COLS: usize = 5;
 const CELL_DP: f32 = 46.0;
@@ -53,6 +55,9 @@ struct TrayPop {
     icon_cache: HashMap<String, Option<CompositionDrawingSurface>>,
     text_cache: HashMap<String, (CompositionDrawingSurface, i32, i32)>,
     ctx_menu: Option<(Menu, TrayItem)>,
+    opening_native_ctx: bool,
+    native_ctx_hwnd: Option<isize>,
+    pending_fallback: Option<(TrayItem, i32, i32)>,
 }
 
 thread_local! {
@@ -196,6 +201,9 @@ fn open(comp: &Compositor, area: Area, anchor_cx: i32, anchor_y: i32, dpi: f32) 
         icon_cache: HashMap::new(),
         text_cache: HashMap::new(),
         ctx_menu: None,
+        opening_native_ctx: false,
+        native_ctx_hwnd: None,
+        pending_fallback: None,
     });
     tp.render();
     let hwnd = tp.popup.hwnd;
@@ -416,6 +424,26 @@ unsafe extern "system" fn tp_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
             });
             LRESULT(0)
         }
+        WM_TIMER if wp.0 == T_WATCH_CTX => {
+            let should_close = with_tp(|s| {
+                let Some(nh) = s.native_ctx_hwnd else {
+                    let _ = KillTimer(Some(hwnd), T_WATCH_CTX);
+                    return false;
+                };
+                if IsWindowVisible(HWND(nh as *mut _)).as_bool() {
+                    return false;
+                }
+                let _ = KillTimer(Some(hwnd), T_WATCH_CTX);
+                s.native_ctx_hwnd = None;
+                // Keep TrayPop open if user clicked back inside TrayPop; close if they clicked outside or picked an option
+                GetForegroundWindow() != hwnd && !s.opening_native_ctx && s.ctx_menu.is_none()
+            })
+            .unwrap_or(false);
+            if should_close {
+                close();
+            }
+            LRESULT(0)
+        }
         WM_KEYDOWN if wp.0 as u16 == VK_ESCAPE.0 => {
             close();
             LRESULT(0)
@@ -469,22 +497,37 @@ unsafe extern "system" fn tp_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
         WM_RBUTTONUP => {
             let (x, y) = ((lp.0 as i16) as f32, ((lp.0 >> 16) as i16) as f32);
             let picked = with_tp(|s| {
+                if s.opening_native_ctx {
+                    return None;
+                }
                 let (_, idx) = s.hits.iter().rfind(|(r, _)| hit(*r, x, y)).copied()?;
                 let item = s.items.get(idx)?.clone();
+                if let Some((mut old, _)) = s.ctx_menu.take() {
+                    old.destroy();
+                }
                 let (sx, sy) = (s.popup.rect.0 + x.round() as i32, s.popup.rect.1 + y.round() as i32);
+                if item.uia_index.is_some() || !item.uia_name.is_empty() {
+                    s.opening_native_ctx = true;
+                    s.native_ctx_hwnd = None;
+                    s.pending_fallback = Some((item.clone(), sx, sy));
+                }
                 Some((item, sx, sy))
             })
             .flatten();
 
             if let Some((item, sx, sy)) = picked {
                 if item.uia_index.is_some() || !item.uia_name.is_empty() {
-                    close();
-                    tray::open_native_context_menu(&item, sx, sy);
+                    let hwnd_raw = hwnd.0 as isize;
+                    tray::open_native_context_menu(&item, sx, sy, move |opened| unsafe {
+                        let _ = PostMessageW(
+                            Some(HWND(hwnd_raw as *mut _)),
+                            WM_TRAY_NATIVE_CTX,
+                            WPARAM(0),
+                            LPARAM(opened),
+                        );
+                    });
                 } else {
                     with_tp(|s| {
-                        if let Some((mut old, _)) = s.ctx_menu.take() {
-                            old.destroy();
-                        }
                         let tier = {
                             let c = sys::conditions();
                             if !c.transparency || c.battery_saver || c.remote_session { Tier::Solid } else { Tier::Full }
@@ -499,6 +542,31 @@ unsafe extern "system" fn tp_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
                     });
                 }
             }
+            LRESULT(0)
+        }
+        m if m == WM_TRAY_NATIVE_CTX => {
+            let opened = lp.0;
+            with_tp(|s| {
+                s.opening_native_ctx = false;
+                let fb = s.pending_fallback.take();
+                if opened != 0 {
+                    s.native_ctx_hwnd = Some(opened);
+                    SetTimer(Some(hwnd), T_WATCH_CTX, 120, None);
+                } else if let Some((item, sx, sy)) = fb {
+                    let _ = SetForegroundWindow(hwnd);
+                    let tier = {
+                        let c = sys::conditions();
+                        if !c.transparency || c.battery_saver || c.remote_session { Tier::Solid } else { Tier::Full }
+                    };
+                    if let Ok(mut m) = Menu::new(&s.comp, hwnd, s.dpi, tier) {
+                        if m.show_card(&s.comp, &s.gfx, fallback_menu_items(&item), sx, sy, false).is_ok() {
+                            s.ctx_menu = Some((m, item));
+                        } else {
+                            m.destroy();
+                        }
+                    }
+                }
+            });
             LRESULT(0)
         }
         m if m == MENU_PICK => {
@@ -546,8 +614,15 @@ unsafe extern "system" fn tp_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
         }
         WM_ACTIVATE => {
             if (wp.0 & 0xFFFF) == 0 {
-                let has_ctx = with_tp(|s| s.ctx_menu.is_some()).unwrap_or(false);
-                if !has_ctx {
+                let keep = with_tp(|s| {
+                    s.ctx_menu.is_some()
+                        || s.opening_native_ctx
+                        || s.native_ctx_hwnd
+                            .map(|h| IsWindowVisible(HWND(h as *mut _)).as_bool())
+                            .unwrap_or(false)
+                })
+                .unwrap_or(false);
+                if !keep {
                     let _ = PostMessageW(Some(hwnd), WM_TRAY_CLOSE, WPARAM(0), LPARAM(0));
                 }
             }

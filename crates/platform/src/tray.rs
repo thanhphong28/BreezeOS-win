@@ -1,7 +1,7 @@
 use std::collections::{HashMap, HashSet};
 use std::time::Duration;
 use windows::core::{w, BOOL, HSTRING};
-use windows::Win32::Foundation::{CloseHandle, COLORREF, HWND, LPARAM, POINT, RECT, WPARAM};
+use windows::Win32::Foundation::{CloseHandle, COLORREF, HWND, LPARAM, RECT, WPARAM};
 use windows::Win32::Graphics::Dwm::{DwmSetWindowAttribute, DWMWA_TRANSITIONS_FORCEDISABLED};
 use windows::Win32::Graphics::Gdi::{CreateRectRgn, SetWindowRgn};
 use windows::Win32::System::Com::{
@@ -24,15 +24,15 @@ use windows::Win32::UI::Accessibility::{
     UIA_ScrollItemPatternId,
 };
 use windows::Win32::UI::Input::KeyboardAndMouse::{
-    SendInput, INPUT, INPUT_0, INPUT_MOUSE, MOUSEEVENTF_RIGHTDOWN, MOUSEEVENTF_RIGHTUP, MOUSEINPUT,
+    SendInput, INPUT, INPUT_0, INPUT_KEYBOARD, KEYBDINPUT, KEYEVENTF_KEYUP, VK_APPS,
 };
 use windows::Win32::UI::Shell::ShellExecuteW;
 use windows::Win32::UI::WindowsAndMessaging::{
-    EnumWindows, FindWindowExW, FindWindowW, GetClassNameW, GetCursorPos, GetWindowLongW,
-    GetWindowRect, GetWindowThreadProcessId, IsIconic, IsWindowVisible, PostMessageW, SetCursorPos,
-    SetForegroundWindow, SetLayeredWindowAttributes, SetWindowLongW, SetWindowPos, ShowWindow,
-    GWL_EXSTYLE, HWND_TOPMOST, LWA_ALPHA, SWP_NOMOVE, SWP_NOSIZE, SW_HIDE, SW_RESTORE, SW_SHOW,
-    SW_SHOWNORMAL, WM_CLOSE, WS_EX_LAYERED,
+    EnumWindows, FindWindowExW, FindWindowW, GetClassNameW, GetWindowLongW, GetWindowRect,
+    GetWindowThreadProcessId, IsIconic, IsWindowVisible, PostMessageW, SetForegroundWindow,
+    SetLayeredWindowAttributes, SetWindowLongW, SetWindowPos, ShowWindow, GWL_EXSTYLE,
+    HWND_TOPMOST, LWA_ALPHA, SWP_NOMOVE, SWP_NOSIZE, SW_HIDE, SW_RESTORE, SW_SHOW, SW_SHOWNORMAL,
+    WM_CLOSE, WS_EX_LAYERED,
 };
 use windows_core::Interface;
 
@@ -708,17 +708,40 @@ pub fn quit_app(item: &TrayItem) {
     }
 }
 
-unsafe fn send_mouse(flags: windows::Win32::UI::Input::KeyboardAndMouse::MOUSE_EVENT_FLAGS) {
-    let inp = [INPUT {
-        r#type: INPUT_MOUSE,
-        Anonymous: INPUT_0 {
-            mi: MOUSEINPUT {
-                dwFlags: flags,
-                ..Default::default()
+unsafe fn hide_xaml_tooltips() {
+    unsafe extern "system" fn each(hwnd: HWND, _: LPARAM) -> BOOL {
+        if IsWindowVisible(hwnd).as_bool() {
+            let mut buf = [0u16; 64];
+            let n = GetClassNameW(hwnd, &mut buf);
+            if n > 0 && String::from_utf16_lossy(&buf[..n as usize]) == "Xaml_WindowedPopupClass" {
+                let _ = ShowWindow(hwnd, SW_HIDE);
+            }
+        }
+        BOOL(1)
+    }
+    let _ = EnumWindows(Some(each), LPARAM(0));
+}
+
+unsafe fn send_vk_apps() {
+    let seq = [
+        INPUT {
+            r#type: INPUT_KEYBOARD,
+            Anonymous: INPUT_0 {
+                ki: KEYBDINPUT { wVk: VK_APPS, ..Default::default() },
             },
         },
-    }];
-    SendInput(&inp, std::mem::size_of::<INPUT>() as i32);
+        INPUT {
+            r#type: INPUT_KEYBOARD,
+            Anonymous: INPUT_0 {
+                ki: KEYBDINPUT {
+                    wVk: VK_APPS,
+                    dwFlags: KEYEVENTF_KEYUP,
+                    ..Default::default()
+                },
+            },
+        },
+    ];
+    SendInput(&seq, std::mem::size_of::<INPUT>() as i32);
 }
 
 unsafe fn snapshot_visible_popups() -> HashSet<isize> {
@@ -753,6 +776,7 @@ unsafe fn find_new_popup(before: &HashSet<isize>, ignore: HWND) -> Option<HWND> 
         if cls == "BreezeOSTrayMenu"
             || cls == "NacreMenu"
             || cls == "TopLevelWindowForOverflowXamlIsland"
+            || cls == "Xaml_WindowedPopupClass"
         {
             return BOOL(1);
         }
@@ -771,38 +795,6 @@ unsafe fn find_new_popup(before: &HashSet<isize>, ignore: HWND) -> Option<HWND> 
     found
 }
 
-unsafe fn wait_stable_icon_rect(ov: HWND, el: &IUIAutomationElement) -> Option<RECT> {
-    if let Ok(pat) = el.GetCurrentPattern(UIA_ScrollItemPatternId) {
-        if let Ok(sc) = pat.cast::<IUIAutomationScrollItemPattern>() {
-            let _ = sc.ScrollIntoView();
-        }
-    }
-    let mut prev_ov = RECT::default();
-    let mut prev_el = RECT::default();
-    for _ in 0..16 {
-        std::thread::sleep(Duration::from_millis(10));
-        let mut cur_ov = RECT::default();
-        let _ = GetWindowRect(ov, &mut cur_ov);
-        let Ok(cur_el) = el.CurrentBoundingRectangle() else {
-            return None;
-        };
-        if (cur_el.right - cur_el.left) > 4
-            && (cur_el.bottom - cur_el.top) > 4
-            && cur_ov.left == prev_ov.left
-            && cur_ov.top == prev_ov.top
-            && cur_el.left == prev_el.left
-            && cur_el.top == prev_el.top
-        {
-            return Some(cur_el);
-        }
-        prev_ov = cur_ov;
-        prev_el = cur_el;
-    }
-    el.CurrentBoundingRectangle()
-        .ok()
-        .filter(|r| (r.right - r.left) > 4 && (r.bottom - r.top) > 4)
-}
-
 unsafe fn position_popup_near(pop: HWND, sx: i32, sy: i32) {
     let mut r = RECT::default();
     if GetWindowRect(pop, &mut r).is_err() {
@@ -818,8 +810,14 @@ unsafe fn position_popup_near(pop: HWND, sx: i32, sy: i32) {
     let _ = SetWindowPos(pop, Some(HWND_TOPMOST), nx, ny, 0, 0, SWP_NOSIZE);
 }
 
-/// Opens the target app's native tray context menu directly at (sx, sy).
-pub fn open_native_context_menu(item: &TrayItem, sx: i32, sy: i32) -> bool {
+/// Opens the target app's native tray context menu directly at (sx, sy) using zero-mouse SetFocus + VK_APPS,
+/// returning the opened popup HWND (or 0 if none) via `on_done`.
+pub fn open_native_context_menu(
+    item: &TrayItem,
+    sx: i32,
+    sy: i32,
+    on_done: impl FnOnce(isize) + Send + 'static,
+) -> bool {
     if item.uia_index.is_none() && item.uia_name.is_empty() {
         return false;
     }
@@ -830,57 +828,51 @@ pub fn open_native_context_menu(item: &TrayItem, sx: i32, sy: i32) -> bool {
         let before = snapshot_visible_popups();
         let ov_hwnd = find_overflow_hwnd().unwrap_or_default();
 
-        let clicked = if let Some(ov) = HiddenOverflow::open() {
+        let triggered = if let Some(ov) = HiddenOverflow::open() {
+            std::thread::sleep(Duration::from_millis(35));
             if let Some(el) = find_uia_notify_element(ov.hwnd, &uia_name, uia_index) {
-                if let Some(el_r) = wait_stable_icon_rect(ov.hwnd, &el) {
-                    let mut ov_r = RECT::default();
-                    let _ = GetWindowRect(ov.hwnd, &mut ov_r);
-                    let mut orig_pt = POINT::default();
-                    let _ = GetCursorPos(&mut orig_pt);
-                    let cx = (el_r.left + el_r.right) / 2;
-                    let cy = (el_r.top + el_r.bottom) / 2;
-                    let lx = (cx - ov_r.left).max(0);
-                    let ly = (cy - ov_r.top).max(0);
-                    let hit_rgn = CreateRectRgn(lx, ly, lx + 2, ly + 2);
-                    if !hit_rgn.0.is_null() {
-                        let _ = SetWindowRgn(ov.hwnd, Some(hit_rgn), false);
+                if let Ok(pat) = el.GetCurrentPattern(UIA_ScrollItemPatternId) {
+                    if let Ok(sc) = pat.cast::<IUIAutomationScrollItemPattern>() {
+                        let _ = sc.ScrollIntoView();
                     }
-                    let _ = SetWindowPos(ov.hwnd, Some(HWND_TOPMOST), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE);
-                    let _ = SetCursorPos(cx, cy);
-                    std::thread::sleep(Duration::from_millis(8));
-                    send_mouse(MOUSEEVENTF_RIGHTDOWN);
-                    std::thread::sleep(Duration::from_millis(12));
-                    send_mouse(MOUSEEVENTF_RIGHTUP);
-                    let _ = SetCursorPos(orig_pt.x, orig_pt.y);
-                    true
-                } else {
-                    false
                 }
+                let _ = el.SetFocus();
+                std::thread::sleep(Duration::from_millis(25));
+                hide_xaml_tooltips();
+                send_vk_apps();
+                true
             } else {
                 false
             }
         } else {
             false
         };
+        hide_xaml_tooltips();
 
-        if clicked {
-            for _ in 0..30 {
-                std::thread::sleep(Duration::from_millis(8));
+        let mut opened_hwnd = 0isize;
+        if triggered {
+            for _ in 0..32 {
+                std::thread::sleep(Duration::from_millis(10));
+                hide_xaml_tooltips();
                 if let Ok(m) = FindWindowW(w!("#32768"), None) {
                     if !m.0.is_null() && IsWindowVisible(m).as_bool() {
                         position_popup_near(m, sx, sy);
+                        opened_hwnd = m.0 as isize;
                         break;
                     }
                 }
                 if let Some(pop) = find_new_popup(&before, ov_hwnd) {
                     position_popup_near(pop, sx, sy);
+                    opened_hwnd = pop.0 as isize;
                     break;
                 }
             }
         }
+        hide_xaml_tooltips();
         if com {
             CoUninitialize();
         }
+        on_done(opened_hwnd);
     });
     true
 }
