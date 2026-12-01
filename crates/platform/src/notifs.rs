@@ -378,7 +378,8 @@ pub fn spawn(notify: impl Fn() + Send + 'static) -> Watcher {
 }
 
 fn flyout_core_windows() -> Vec<(isize, i32, i32, i32, i32)> {
-    use windows::Win32::Foundation::{BOOL, HWND, LPARAM, RECT};
+    use windows::Win32::Foundation::{HWND, LPARAM, RECT};
+    use windows_core::BOOL;
     use windows::Win32::UI::WindowsAndMessaging::{
         EnumWindows, GetClassNameW, GetWindowRect, GetWindowThreadProcessId, IsWindowVisible,
     };
