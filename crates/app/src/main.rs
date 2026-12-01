@@ -29,6 +29,7 @@ mod macshortcuts;
 mod single_instance;
 mod tasks;
 mod themes;
+mod traymenu;
 mod updater;
 
 use nacre_core::visibility::policy::Mode;

@@ -880,8 +880,10 @@ impl FullApps {
         } else {
             self.sym(&layer, Sym::Search, sr.0 + 20.0 * d, scy, 14.5 * d, [acc.R, acc.G, acc.B], 1.0);
             let q = self.query.clone();
-            let qw = self.text(&layer, &q, sr.0 + 36.0 * d, scy, spx, 500, fg, 1.0, sr.2 - 76.0 * d);
-            self.rect(&layer, (sr.0 + 36.0 * d + qw + 2.0 * d, scy - 8.0 * d, (2.0 * d).max(1.5), 16.0 * d), 1.0 * d, acc);
+            let max_qw = sr.2 - 76.0 * d;
+            let _ = self.text(&layer, &q, sr.0 + 36.0 * d, scy, spx, 500, fg, 1.0, max_qw);
+            let caret_w = (measure(&q, &Style { px: spx, weight: 500 }).0 as f32).min(max_qw);
+            self.rect(&layer, (sr.0 + 36.0 * d + caret_w + 0.5 * d, scy - 8.0 * d, (2.0 * d).max(1.5), 16.0 * d), 1.0 * d, acc);
 
             let cr: Rect = (sr.0 + sr.2 - 30.0 * d, scy - 11.5 * d, 23.0 * d, 23.0 * d);
             let chov = self.hover == Some(Hit::ClearQuery);

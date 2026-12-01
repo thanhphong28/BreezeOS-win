@@ -57,6 +57,7 @@ const SEARCH: u32 = 12;
 const WIFI: u32 = 13;
 const BATT: u32 = 14;
 const STAGEI: u32 = 15;
+const TRAY: u32 = 16;
 const NATIVE0: u32 = 50;
 const NATIVE_CMD: usize = 100_000;
 
@@ -810,6 +811,7 @@ impl Bar {
             let extra = if mode == 2 { self.small_w(&format!("{pct}%"), 12.0, BAR_W) + 5.0 * d } else { 0.0 };
             right.push(LItem { id: BATT, width: 40.0 * d + extra + bolt_w });
         }
+        right.push(LItem { id: TRAY, width: 26.0 * d });
         let gap = services::notch_on(self.area).map(|(l, r, _)| Gap { left: l as f32, right: r as f32 });
         let (l, r) = lay::layout(self.screen.0 as f32, 6.0 * d, &left, &right, gap);
         self.left = l;
@@ -1156,6 +1158,7 @@ impl Bar {
                         self.draw_battery(p.x, p.w)
                     }
                 }
+                TRAY => self.draw_glyph("\u{E70E}", cx, 11.5, 0.9),
                 _ => {}
             }
         }
@@ -1437,6 +1440,7 @@ impl Bar {
         match id {
             CTRL => {
                 self.close_menu();
+                crate::traymenu::close();
                 nacre_platform::wins::focus::dismiss_shell_flyout();
                 services::set_rail_area(Some(self.area));
                 crate::controlcenter::toggle(self.area.y + self.h);
@@ -1444,19 +1448,33 @@ impl Bar {
             STAGEI => prefs::update(|st| st.stage = !st.stage),
             SEARCH => {
                 crate::controlcenter::close();
+                crate::traymenu::close();
                 crate::spotlight::toggle();
             }
             WIFI => {
                 crate::controlcenter::close();
+                crate::traymenu::close();
                 nacre_platform::wins::focus::dismiss_shell_flyout();
                 if let Some((x, _)) = self.rect_of(WIFI) {
                     crate::netmenu::show(&self.comp, crate::netmenu::Which::Wifi, crate::netmenu::Anchor::Below(self.area.x + x as i32, self.area.y + self.h), self.dpi);
                 }
             }
-            BATT => launch::open("ms-settings:batterysaver"),
+            TRAY => {
+                self.close_menu();
+                crate::controlcenter::close();
+                nacre_platform::wins::focus::dismiss_shell_flyout();
+                if let Some((x, w)) = self.rect_of(TRAY) {
+                    crate::traymenu::toggle(&self.comp, self.area, self.area.x + (x + w / 2.0) as i32, self.area.y + self.h, self.dpi);
+                }
+            }
+            BATT => {
+                crate::traymenu::close();
+                launch::open("ms-settings:batterysaver");
+            }
             CLOCK => {
                 crate::controlcenter::close();
-                keys::chord(&[keys::WIN, 0x4E]);
+                crate::traymenu::close();
+                nacre_platform::notifs::open_notification_center_on(self.area, self.h);
             }
             _ => {}
         }

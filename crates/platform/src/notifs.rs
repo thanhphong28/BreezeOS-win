@@ -377,6 +377,73 @@ pub fn spawn(notify: impl Fn() + Send + 'static) -> Watcher {
     }
 }
 
+fn flyout_core_windows() -> Vec<(isize, i32, i32, i32, i32)> {
+    use windows::Win32::Foundation::{BOOL, HWND, LPARAM, RECT};
+    use windows::Win32::UI::WindowsAndMessaging::{
+        EnumWindows, GetClassNameW, GetWindowRect, GetWindowThreadProcessId, IsWindowVisible,
+    };
+
+    unsafe extern "system" fn each(hwnd: HWND, lp: LPARAM) -> BOOL {
+        if !IsWindowVisible(hwnd).as_bool() {
+            return BOOL(1);
+        }
+        let mut buf = [0u16; 64];
+        let n = GetClassNameW(hwnd, &mut buf);
+        let cls = String::from_utf16_lossy(&buf[..n.max(0) as usize]);
+        if cls == "Windows.UI.Core.CoreWindow" {
+            let mut pid = 0u32;
+            GetWindowThreadProcessId(hwnd, Some(&mut pid));
+            if pid != 0 && crate::wins::enumerate::exe_path_of_pid(pid).is_some_and(|p| crate::wins::focus::is_flyout_host(&p)) {
+                let mut r = RECT::default();
+                if GetWindowRect(hwnd, &mut r).is_ok() {
+                    let (w, h) = (r.right - r.left, r.bottom - r.top);
+                    if w >= 260 && h >= 320 {
+                        let out = &mut *(lp.0 as *mut Vec<(isize, i32, i32, i32, i32)>);
+                        out.push((hwnd.0 as isize, r.left, r.top, w, h));
+                    }
+                }
+            }
+        }
+        BOOL(1)
+    }
+
+    let mut out = Vec::new();
+    unsafe {
+        let _ = EnumWindows(Some(each), LPARAM(&mut out as *mut Vec<_> as isize));
+    }
+    out
+}
+
+pub fn open_notification_center_on(area: nacre_core::display::Area, bar_h: i32) {
+    let before: Vec<isize> = flyout_core_windows().into_iter().map(|(h, ..)| h).collect();
+    crate::keys::chord(&[crate::keys::WIN, 0x4E]);
+    std::thread::spawn(move || {
+        use windows::Win32::Foundation::HWND;
+        use windows::Win32::UI::WindowsAndMessaging::{SetWindowPos, HWND_TOPMOST, SWP_NOACTIVATE, SWP_NOSIZE};
+        for _ in 0..42 {
+            std::thread::sleep(Duration::from_millis(15));
+            let now = flyout_core_windows();
+            let target = now
+                .iter()
+                .find(|(h, ..)| !before.contains(h))
+                .or_else(|| now.first())
+                .copied();
+            if let Some((hwnd, x, y, cw, ch)) = target {
+                let cx = x + cw / 2;
+                let cy = y + ch / 2;
+                if !area.contains(cx, cy) {
+                    let nx = (area.right() - cw - 12).max(area.x + 8);
+                    let ny = (area.bottom() - ch - 12).max(area.y + bar_h + 6);
+                    unsafe {
+                        let _ = SetWindowPos(HWND(hwnd as *mut _), Some(HWND_TOPMOST), nx, ny, 0, 0, SWP_NOSIZE | SWP_NOACTIVATE);
+                    }
+                }
+                break;
+            }
+        }
+    });
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

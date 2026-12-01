@@ -23,4 +23,5 @@ features = [
   "ApplicationModel", "ApplicationModel_Appointments", "Win32_System_Time", "Networking_Connectivity",
   "UI", "UI_Notifications", "UI_Notifications_Management",
   "Win32_Security_Cryptography", "Win32_Devices_Display",
+  "Win32_System_Diagnostics_ToolHelp",
 ]

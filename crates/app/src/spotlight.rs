@@ -1342,10 +1342,13 @@ impl Spot {
             self.text(&body, prefs::tr(self.mode.title()), tx, cy, px, 400, fg, 0.5, w - tx - right_pad);
         } else {
             let q = self.query.clone();
-            let qw = self.text(&body, &q, tx, cy, px, 400, fg, 1.0, w - tx - right_pad - 90.0 * d);
+            let max_qw = w - tx - right_pad - 90.0 * d;
+            let _ = self.text(&body, &q, tx, cy, px, 400, fg, 1.0, max_qw);
+            let raw_w = (measure(&q, &Style { px, weight: 400 }).0 as f32).min(max_qw);
+            self.rect(&body, (tx + raw_w + 0.5 * d, cy - 11.0 * d, (2.0 * d).max(1.5), 22.0 * d), 1.0 * d, prefs::accent_c(255));
             if self.mode == Mode::Search && !self.rows.is_empty() {
                 let open = format!("\u{2014} {}", prefs::tr("Buka"));
-                self.text(&body, &open, tx + qw + 8.0 * d, cy, (16.0 * d).round() as i32, 400, fg, 0.42, 160.0 * d);
+                self.text(&body, &open, tx + raw_w + 10.0 * d, cy, (16.0 * d).round() as i32, 400, fg, 0.42, 160.0 * d);
             }
         }
         let has_more = matches!(self.mode, Mode::Apps | Mode::Files | Mode::Clipboard);

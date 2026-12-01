@@ -580,6 +580,11 @@ const EN: &[(&str, &str)] = &[
     ("Jendela ringkas", "Compact window"),
     ("Redup latar", "Backdrop dim"),
     ("Uji Breeze Apps", "Preview Breeze Apps"),
+    ("Aplikasi latar belakang", "Background apps"),
+    ("Buka aplikasi", "Open app"),
+    ("Buka lokasi berkas", "Open file location"),
+    ("Keluar dari aplikasi", "Quit app"),
+    ("Tidak ada aplikasi latar belakang", "No background apps"),
 ];
 
 const VI: &[(&str, &str)] = &[
@@ -1140,6 +1145,11 @@ const VI: &[(&str, &str)] = &[
     ("Jendela ringkas", "Khung nổi gọn"),
     ("Redup latar", "Độ tối nền mờ"),
     ("Uji Breeze Apps", "Xem thử Breeze Apps"),
+    ("Aplikasi latar belakang", "Ứng dụng chạy ngầm"),
+    ("Buka aplikasi", "Mở ứng dụng"),
+    ("Buka lokasi berkas", "Mở thư mục chứa tệp"),
+    ("Keluar dari aplikasi", "Thoát ứng dụng"),
+    ("Tidak ada aplikasi latar belakang", "Không có ứng dụng chạy ngầm"),
 ];
 
 const APP_MENU_VI: &[(&str, &str)] = &[

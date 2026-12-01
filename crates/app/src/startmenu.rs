@@ -571,6 +571,10 @@ impl StartWin {
         measure(s, &Style { px, weight }).0 as f32 + 2.0
     }
 
+    fn raw_text_w(&self, s: &str, px: i32, weight: i32) -> f32 {
+        measure(s, &Style { px, weight }).0 as f32
+    }
+
     fn sym(&mut self, parent: &ContainerVisual, s: Sym, cx: f32, cy: f32, size: f32, rgb: [u8; 3], op: f32) {
         let n = size.round().max(8.0) as u32;
         let key = format!("sym|{s:?}|{n}|{rgb:?}");
@@ -721,8 +725,10 @@ impl StartWin {
             self.text_center(&body, "Win", kr.0 + kr.2 / 2.0, scy, kpx, 600, fg, 0.62, kw);
         } else {
             let q = self.query.clone();
-            let qw = self.text(&body, &q, tx, scy, spx, 500, fg, 1.0, sr.2 - 84.0 * d);
-            self.rect(&body, (tx + qw + 2.0 * d, scy - 8.5 * d, (2.0 * d).max(1.5), 17.0 * d), 1.0 * d, acc);
+            let max_qw = sr.2 - 84.0 * d;
+            let _ = self.text(&body, &q, tx, scy, spx, 500, fg, 1.0, max_qw);
+            let caret_w = self.raw_text_w(&q, spx, 500).min(max_qw);
+            self.rect(&body, (tx + caret_w + 0.5 * d, scy - 8.5 * d, (2.0 * d).max(1.5), 17.0 * d), 1.0 * d, acc);
             let cr: Rect = (sr.0 + sr.2 - 32.0 * d, scy - 12.0 * d, 24.0 * d, 24.0 * d);
             let hov = self.hover == Some(Hit::ClearQuery);
             self.rect(&body, cr, 12.0 * d, Color { A: if hov { 52 } else { 28 }, R: fg[0], G: fg[1], B: fg[2] });
