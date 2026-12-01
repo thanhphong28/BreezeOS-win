@@ -1,48 +1,27 @@
 use std::collections::{HashMap, HashSet};
-use std::time::Duration;
 use windows::core::{w, BOOL, HSTRING};
-use windows::Win32::Foundation::{CloseHandle, COLORREF, HWND, LPARAM, RECT, WPARAM};
-use windows::Win32::Graphics::Dwm::{DwmSetWindowAttribute, DWMWA_TRANSITIONS_FORCEDISABLED};
-use windows::Win32::Graphics::Gdi::{CreateRectRgn, SetWindowRgn};
-use windows::Win32::System::Com::{
-    CoCreateInstance, CoInitializeEx, CoUninitialize, CLSCTX_INPROC_SERVER, COINIT_MULTITHREADED,
-};
+use windows::Win32::Foundation::{CloseHandle, HWND, LPARAM, RECT, WPARAM};
 use windows::Win32::System::Diagnostics::ToolHelp::{
     CreateToolhelp32Snapshot, Process32FirstW, Process32NextW, PROCESSENTRY32W, TH32CS_SNAPPROCESS,
 };
 use windows::Win32::System::Registry::{
-    RegCloseKey, RegEnumKeyExW, RegGetValueW, RegOpenKeyExW, HKEY, HKEY_CURRENT_USER, KEY_READ,
-    RRF_RT_REG_SZ,
+    RegCloseKey, RegEnumKeyExW, RegGetValueW, RegOpenKeyExW, HKEY, HKEY_CURRENT_USER, KEY_READ, RRF_RT_REG_SZ,
 };
 use windows::Win32::System::Threading::{
     OpenProcess, QueryFullProcessImageNameW, TerminateProcess, PROCESS_NAME_WIN32,
     PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_TERMINATE,
 };
-use windows::Win32::UI::Accessibility::{
-    CUIAutomation, IUIAutomation, IUIAutomationElement, IUIAutomationInvokePattern,
-    IUIAutomationScrollItemPattern, TreeScope_Descendants, UIA_InvokePatternId,
-    UIA_ScrollItemPatternId,
-};
-use windows::Win32::UI::Input::KeyboardAndMouse::{
-    SendInput, INPUT, INPUT_0, INPUT_KEYBOARD, KEYBDINPUT, KEYEVENTF_KEYUP, VK_APPS,
-};
 use windows::Win32::UI::Shell::ShellExecuteW;
 use windows::Win32::UI::WindowsAndMessaging::{
-    EnumWindows, FindWindowExW, FindWindowW, GetClassNameW, GetWindowLongW, GetWindowRect,
-    GetWindowThreadProcessId, IsIconic, IsWindowVisible, PostMessageW, SetCursorPos,
-    SetForegroundWindow, SetLayeredWindowAttributes, SetWindowLongW, SetWindowPos, ShowWindow,
-    GWL_EXSTYLE, HWND_TOPMOST, LWA_ALPHA, SWP_NOMOVE, SWP_NOSIZE, SW_HIDE, SW_RESTORE, SW_SHOW,
-    SW_SHOWNORMAL, WM_CLOSE, WS_EX_LAYERED,
+    EnumWindows, GetWindowRect, GetWindowThreadProcessId, IsIconic, IsWindowVisible, PostMessageW,
+    SetForegroundWindow, ShowWindow, SW_RESTORE, SW_SHOW, SW_SHOWNORMAL, WM_CLOSE,
 };
-use windows_core::Interface;
 
 #[derive(Clone, Debug)]
 pub struct TrayItem {
     pub name: String,
     pub exe: String,
     pub pid: u32,
-    pub uia_index: Option<usize>,
-    pub uia_name: String,
 }
 
 #[derive(Clone)]
@@ -51,14 +30,6 @@ struct ProcInfo {
     exe: String,
     exe_low: String,
     file_low: String,
-    stem_low: String,
-}
-
-#[derive(Clone)]
-struct RegEntry {
-    name: String,
-    exe: String,
-    pid: u32,
 }
 
 fn running_processes() -> Vec<ProcInfo> {
@@ -78,20 +49,13 @@ fn running_processes() -> Vec<ProcInfo> {
                     if let Ok(proc_h) = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid) {
                         let mut buf = [0u16; 520];
                         let mut len = buf.len() as u32;
-                        if QueryFullProcessImageNameW(
-                            proc_h,
-                            PROCESS_NAME_WIN32,
-                            windows::core::PWSTR(buf.as_mut_ptr()),
-                            &mut len,
-                        )
-                        .is_ok()
+                        if QueryFullProcessImageNameW(proc_h, PROCESS_NAME_WIN32, windows::core::PWSTR(buf.as_mut_ptr()), &mut len).is_ok()
                             && len > 0
                         {
                             let exe = String::from_utf16_lossy(&buf[..len as usize]);
                             let exe_low = exe.to_lowercase();
                             let file_low = exe_low.rsplit(['\\', '/']).next().unwrap_or("").to_string();
-                            let stem_low = file_low.strip_suffix(".exe").unwrap_or(&file_low).to_string();
-                            out.push(ProcInfo { pid, exe, exe_low, file_low, stem_low });
+                            out.push(ProcInfo { pid, exe, exe_low, file_low });
                         }
                         let _ = CloseHandle(proc_h);
                     }
@@ -115,15 +79,7 @@ fn reg_sz(key: HKEY, name: &str) -> Option<String> {
     }
     let mut buf = vec![0u16; (bytes as usize + 1) / 2];
     let r2 = unsafe {
-        RegGetValueW(
-            key,
-            None,
-            &wname,
-            RRF_RT_REG_SZ,
-            None,
-            Some(buf.as_mut_ptr() as *mut _),
-            Some(&mut bytes),
-        )
+        RegGetValueW(key, None, &wname, RRF_RT_REG_SZ, None, Some(buf.as_mut_ptr() as *mut _), Some(&mut bytes))
     };
     if r2.is_err() {
         return None;
@@ -177,16 +133,18 @@ pub fn friendly_tray_name(tooltip: Option<&str>, exe_path: &str) -> String {
         .to_string()
 }
 
-fn registry_entries(procs: &[ProcInfo]) -> Vec<RegEntry> {
+pub fn list() -> Vec<TrayItem> {
+    let procs = running_processes();
     let mut by_exe: HashMap<String, &ProcInfo> = HashMap::new();
     let mut by_file: HashMap<String, &ProcInfo> = HashMap::new();
-    for p in procs {
+    for p in &procs {
         by_exe.entry(p.exe_low.clone()).or_insert(p);
         by_file.entry(p.file_low.clone()).or_insert(p);
     }
 
-    let mut out = Vec::new();
-    let mut seen_exe = HashSet::new();
+    let mut items: Vec<TrayItem> = Vec::new();
+    let mut seen_exe: HashSet<String> = HashSet::new();
+
     unsafe {
         let mut root = HKEY::default();
         if RegOpenKeyExW(
@@ -202,16 +160,7 @@ fn registry_entries(procs: &[ProcInfo]) -> Vec<RegEntry> {
             loop {
                 let mut name_buf = [0u16; 128];
                 let mut name_len = name_buf.len() as u32;
-                let r = RegEnumKeyExW(
-                    root,
-                    idx,
-                    Some(windows::core::PWSTR(name_buf.as_mut_ptr())),
-                    &mut name_len,
-                    None,
-                    None,
-                    None,
-                    None,
-                );
+                let r = RegEnumKeyExW(root, idx, Some(windows::core::PWSTR(name_buf.as_mut_ptr())), &mut name_len, None, None, None, None);
                 idx += 1;
                 if r.is_err() {
                     break;
@@ -229,7 +178,7 @@ fn registry_entries(procs: &[ProcInfo]) -> Vec<RegEntry> {
                             {
                                 let tip = reg_sz(sub_key, "InitialTooltip");
                                 let name = friendly_tray_name(tip.as_deref(), &proc_info.exe);
-                                out.push(RegEntry {
+                                items.push(TrayItem {
                                     name,
                                     exe: proc_info.exe.clone(),
                                     pid: proc_info.pid,
@@ -243,298 +192,12 @@ fn registry_entries(procs: &[ProcInfo]) -> Vec<RegEntry> {
             let _ = RegCloseKey(root);
         }
     }
-    out
-}
 
-fn match_proc_for_name<'a>(
-    uia_name: &str,
-    reg: &'a [RegEntry],
-    procs: &'a [ProcInfo],
-) -> Option<(String, u32)> {
-    let low = uia_name.trim().to_lowercase();
-    if low.is_empty() {
-        return None;
-    }
-    for r in reg {
-        let rn = r.name.trim().to_lowercase();
-        if !rn.is_empty() && (low == rn || low.starts_with(&rn) || rn.starts_with(&low)) {
-            return Some((r.exe.clone(), r.pid));
-        }
-    }
-    let aliases: [(&str, &str); 9] = [
-        ("windows security", "securityhealthsystray.exe"),
-        ("microsoft edge", "msedge.exe"),
-        ("microsoft teams", "ms-teams.exe"),
-        ("chrome", "chrome.exe"),
-        ("copilot", "copilot.exe"),
-        ("tailscale", "tailscale-ipn.exe"),
-        ("pageant", "pageant.exe"),
-        ("forticlient", "fortitray.exe"),
-        ("breezeos", "breezeos.exe"),
-    ];
-    for (needle, exe_file) in aliases {
-        if low.contains(needle) {
-            if let Some(p) = procs.iter().find(|p| p.file_low == exe_file) {
-                return Some((p.exe.clone(), p.pid));
-            }
-        }
-    }
-    let first_tok = low
-        .split(|c: char| !c.is_alphanumeric())
-        .find(|s| s.len() >= 3)
-        .unwrap_or("");
-    if !first_tok.is_empty() {
-        if let Some(p) = procs
-            .iter()
-            .find(|p| p.stem_low == first_tok || p.stem_low.contains(first_tok))
-        {
-            return Some((p.exe.clone(), p.pid));
-        }
-    }
-    for p in procs {
-        if p.stem_low.len() >= 4 && low.contains(&p.stem_low) {
-            return Some((p.exe.clone(), p.pid));
-        }
-    }
-    None
-}
-
-fn find_overflow_hwnd() -> Option<HWND> {
-    unsafe {
-        FindWindowW(w!("TopLevelWindowForOverflowXamlIsland"), None)
-            .ok()
-            .filter(|h| !h.0.is_null())
-            .or_else(|| {
-                FindWindowW(w!("NotifyIconOverflowWindow"), None)
-                    .ok()
-                    .filter(|h| !h.0.is_null())
-            })
-    }
-}
-
-pub fn close_native_overflow() {
-    if let Some(ov) = find_overflow_hwnd() {
-        unsafe {
-            if IsWindowVisible(ov).as_bool() {
-                let _ = ShowWindow(ov, SW_HIDE);
-            }
-        }
-    }
-}
-
-fn invoke_chevron(tray_hwnd: HWND) -> bool {
-    unsafe {
-        let bridge = FindWindowExW(
-            Some(tray_hwnd),
-            None,
-            w!("Windows.UI.Composition.DesktopWindowContentBridge"),
-            None,
-        )
-        .unwrap_or(tray_hwnd);
-        let Ok(uia) = CoCreateInstance::<_, IUIAutomation>(&CUIAutomation, None, CLSCTX_INPROC_SERVER)
-        else {
-            return false;
-        };
-        let Ok(root) = uia.ElementFromHandle(bridge) else {
-            return false;
-        };
-        let Ok(cond) = uia.CreateTrueCondition() else {
-            return false;
-        };
-        let Ok(arr) = root.FindAll(TreeScope_Descendants, &cond) else {
-            return false;
-        };
-        let n = arr.Length().unwrap_or(0);
-        for i in 0..n {
-            if let Ok(el) = arr.GetElement(i) {
-                let aid = el.CurrentAutomationId().map(|b| b.to_string()).unwrap_or_default();
-                let cls = el.CurrentClassName().map(|b| b.to_string()).unwrap_or_default();
-                if aid == "SystemTrayIcon" && cls == "SystemTray.NormalButton" {
-                    if let Ok(pat) = el.GetCurrentPattern(UIA_InvokePatternId) {
-                        if let Ok(inv) = pat.cast::<IUIAutomationInvokePattern>() {
-                            return inv.Invoke().is_ok();
-                        }
-                    }
-                }
-            }
-        }
-        false
-    }
-}
-
-struct HiddenOverflow {
-    hwnd: HWND,
-    orig_ex: i32,
-}
-
-impl HiddenOverflow {
-    unsafe fn open() -> Option<Self> {
-        let ov = find_overflow_hwnd()?;
-        let orig_ex = GetWindowLongW(ov, GWL_EXSTYLE);
-        let one = BOOL(1);
-        let _ = DwmSetWindowAttribute(
-            ov,
-            DWMWA_TRANSITIONS_FORCEDISABLED,
-            &one as *const _ as *const _,
-            std::mem::size_of::<BOOL>() as u32,
-        );
-        SetWindowLongW(ov, GWL_EXSTYLE, orig_ex | WS_EX_LAYERED.0 as i32);
-        let _ = SetLayeredWindowAttributes(ov, COLORREF(0), 1, LWA_ALPHA);
-        let rgn = CreateRectRgn(0, 0, 1, 1);
-        if !rgn.0.is_null() {
-            let _ = SetWindowRgn(ov, Some(rgn), false);
-        }
-
-        if !IsWindowVisible(ov).as_bool() {
-            let prim_area = crate::monitors::list()
-                .into_iter()
-                .find(|m| m.primary)
-                .map(|m| m.area)
-                .unwrap_or(nacre_core::display::Area { x: 0, y: 0, w: 1920, h: 1080 });
-            let invoked =
-                crate::shell::taskbar::with_tray_ready_on_area(prim_area, invoke_chevron).unwrap_or(false);
-            if !invoked {
-                let _ = ShowWindow(ov, SW_SHOW);
-            }
-            for _ in 0..35 {
-                if IsWindowVisible(ov).as_bool() {
-                    break;
-                }
-                std::thread::sleep(Duration::from_millis(8));
-            }
-        }
-        if !IsWindowVisible(ov).as_bool() {
-            let zero = BOOL(0);
-            let _ = SetWindowRgn(ov, None, false);
-            let _ = SetLayeredWindowAttributes(ov, COLORREF(0), 255, LWA_ALPHA);
-            SetWindowLongW(ov, GWL_EXSTYLE, orig_ex);
-            let _ = DwmSetWindowAttribute(
-                ov,
-                DWMWA_TRANSITIONS_FORCEDISABLED,
-                &zero as *const _ as *const _,
-                std::mem::size_of::<BOOL>() as u32,
-            );
-            return None;
-        }
-        SetWindowLongW(ov, GWL_EXSTYLE, orig_ex | WS_EX_LAYERED.0 as i32);
-        let _ = SetLayeredWindowAttributes(ov, COLORREF(0), 1, LWA_ALPHA);
-        let _ = SetWindowPos(ov, Some(HWND_TOPMOST), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE);
-        let _ = SetForegroundWindow(ov);
-        Some(Self { hwnd: ov, orig_ex })
-    }
-}
-
-impl Drop for HiddenOverflow {
-    fn drop(&mut self) {
-        unsafe {
-            let zero = BOOL(0);
-            let _ = ShowWindow(self.hwnd, SW_HIDE);
-            let _ = SetWindowRgn(self.hwnd, None, false);
-            let _ = SetLayeredWindowAttributes(self.hwnd, COLORREF(0), 255, LWA_ALPHA);
-            SetWindowLongW(self.hwnd, GWL_EXSTYLE, self.orig_ex);
-            let _ = DwmSetWindowAttribute(
-                self.hwnd,
-                DWMWA_TRANSITIONS_FORCEDISABLED,
-                &zero as *const _ as *const _,
-                std::mem::size_of::<BOOL>() as u32,
-            );
-        }
-    }
-}
-
-fn query_overflow_uia_names(ov: HWND) -> Vec<String> {
-    unsafe {
-        let bridge = FindWindowExW(
-            Some(ov),
-            None,
-            w!("Windows.UI.Composition.DesktopWindowContentBridge"),
-            None,
-        )
-        .unwrap_or(ov);
-        let Ok(uia) = CoCreateInstance::<_, IUIAutomation>(&CUIAutomation, None, CLSCTX_INPROC_SERVER)
-        else {
-            return Vec::new();
-        };
-        let Ok(root) = uia.ElementFromHandle(bridge) else {
-            return Vec::new();
-        };
-        let Ok(cond) = uia.CreateTrueCondition() else {
-            return Vec::new();
-        };
-        let Ok(arr) = root.FindAll(TreeScope_Descendants, &cond) else {
-            return Vec::new();
-        };
-        let mut out = Vec::new();
-        let n = arr.Length().unwrap_or(0);
-        for i in 0..n {
-            if let Ok(el) = arr.GetElement(i) {
-                let aid = el.CurrentAutomationId().map(|b| b.to_string()).unwrap_or_default();
-                if aid == "NotifyItemIcon" {
-                    let name = el.CurrentName().map(|b| b.to_string()).unwrap_or_default();
-                    out.push(name);
-                }
-            }
-        }
-        out
-    }
-}
-
-pub fn list() -> Vec<TrayItem> {
-    let procs = running_processes();
-    let reg = registry_entries(&procs);
-
-    let uia_names = if let Some(ov) = find_overflow_hwnd() {
-        let names = query_overflow_uia_names(ov);
-        if !names.is_empty() {
-            names
-        } else {
-            let _guard = unsafe { HiddenOverflow::open() };
-            query_overflow_uia_names(ov)
-        }
-    } else {
-        Vec::new()
-    };
-
-    if !uia_names.is_empty() {
-        let mut items = Vec::new();
-        for (idx, raw_name) in uia_names.into_iter().enumerate() {
-            let trimmed = raw_name.trim().to_string();
-            if trimmed.is_empty() {
-                continue;
-            }
-            let (exe, pid) = match_proc_for_name(&trimmed, &reg, &procs).unwrap_or_default();
-            let display = friendly_tray_name(Some(&trimmed), &exe);
-            items.push(TrayItem {
-                name: display,
-                exe,
-                pid,
-                uia_index: Some(idx),
-                uia_name: raw_name,
-            });
-        }
-        if !items.is_empty() {
-            return items;
-        }
-    }
-
-    let mut items: Vec<TrayItem> = reg
-        .into_iter()
-        .map(|r| TrayItem {
-            name: r.name,
-            exe: r.exe,
-            pid: r.pid,
-            uia_index: None,
-            uia_name: String::new(),
-        })
-        .collect();
     items.sort_by_key(|a| a.name.to_lowercase());
     items
 }
 
 fn find_main_window_of_pid(pid: u32) -> Option<isize> {
-    if pid == 0 {
-        return None;
-    }
     struct Ctx {
         pid: u32,
         best_visible: Option<isize>,
@@ -563,73 +226,7 @@ fn find_main_window_of_pid(pid: u32) -> Option<isize> {
     ctx.best_visible.or(ctx.best_any)
 }
 
-unsafe fn find_uia_notify_element(
-    ov: HWND,
-    uia_name: &str,
-    uia_index: Option<usize>,
-) -> Option<IUIAutomationElement> {
-    let bridge = FindWindowExW(
-        Some(ov),
-        None,
-        w!("Windows.UI.Composition.DesktopWindowContentBridge"),
-        None,
-    )
-    .unwrap_or(ov);
-    let uia = CoCreateInstance::<_, IUIAutomation>(&CUIAutomation, None, CLSCTX_INPROC_SERVER).ok()?;
-    let root = uia.ElementFromHandle(bridge).ok()?;
-    let cond = uia.CreateTrueCondition().ok()?;
-    let arr = root.FindAll(TreeScope_Descendants, &cond).ok()?;
-    let n = arr.Length().unwrap_or(0);
-    let mut by_index = None;
-    let mut seen = 0usize;
-    for i in 0..n {
-        if let Ok(el) = arr.GetElement(i) {
-            let aid = el.CurrentAutomationId().map(|b| b.to_string()).unwrap_or_default();
-            if aid == "NotifyItemIcon" {
-                let name = el.CurrentName().map(|b| b.to_string()).unwrap_or_default();
-                if !uia_name.is_empty() && name == uia_name {
-                    return Some(el);
-                }
-                if uia_index == Some(seen) {
-                    by_index = Some(el);
-                }
-                seen += 1;
-            }
-        }
-    }
-    by_index
-}
-
 pub fn activate(item: &TrayItem) {
-    if item.uia_index.is_some() || !item.uia_name.is_empty() {
-        let uia_name = item.uia_name.clone();
-        let uia_index = item.uia_index;
-        let fallback_item = item.clone();
-        std::thread::spawn(move || unsafe {
-            let com = CoInitializeEx(None, COINIT_MULTITHREADED).is_ok();
-            let mut ok = false;
-            if let Some(ov) = HiddenOverflow::open() {
-                if let Some(el) = find_uia_notify_element(ov.hwnd, &uia_name, uia_index) {
-                    if let Ok(pat) = el.GetCurrentPattern(UIA_InvokePatternId) {
-                        if let Ok(inv) = pat.cast::<IUIAutomationInvokePattern>() {
-                            ok = inv.Invoke().is_ok();
-                        }
-                    }
-                }
-            }
-            if com {
-                CoUninitialize();
-            }
-            if !ok {
-                activate_fallback(&fallback_item);
-            }
-        });
-        return;
-    }
-    activate_fallback(item);
-}
-
-fn activate_fallback(item: &TrayItem) {
     if let Some(h) = find_main_window_of_pid(item.pid) {
         unsafe {
             let hwnd = HWND(h as *mut _);
@@ -643,44 +240,22 @@ fn activate_fallback(item: &TrayItem) {
             return;
         }
     }
-    if item.exe.is_empty() {
-        return;
-    }
+    // Single-instance tray apps (e.g. Zalo, Discord, Vikey) surface their main window when re-invoked
     let exe = item.exe.clone();
     std::thread::spawn(move || unsafe {
-        let _ = ShellExecuteW(
-            None,
-            w!("open"),
-            &HSTRING::from(exe.as_str()),
-            None,
-            None,
-            SW_SHOWNORMAL,
-        );
+        let _ = ShellExecuteW(None, w!("open"), &HSTRING::from(exe.as_str()), None, None, SW_SHOWNORMAL);
     });
 }
 
 pub fn open_folder(item: &TrayItem) {
-    if item.exe.is_empty() {
-        return;
-    }
     let arg = format!("/select,\"{}\"", item.exe);
     std::thread::spawn(move || unsafe {
-        let _ = ShellExecuteW(
-            None,
-            w!("open"),
-            w!("explorer.exe"),
-            &HSTRING::from(arg.as_str()),
-            None,
-            SW_SHOWNORMAL,
-        );
+        let _ = ShellExecuteW(None, w!("open"), w!("explorer.exe"), &HSTRING::from(arg.as_str()), None, SW_SHOWNORMAL);
     });
 }
 
 pub fn quit_app(item: &TrayItem) {
     let pid = item.pid;
-    if pid == 0 {
-        return;
-    }
     let mut closed_any = false;
     unsafe {
         let mut ctx = (pid, Vec::<isize>::new());
@@ -706,185 +281,6 @@ pub fn quit_app(item: &TrayItem) {
             }
         }
     }
-}
-
-unsafe fn hide_xaml_tooltips() {
-    unsafe extern "system" fn each(hwnd: HWND, _: LPARAM) -> BOOL {
-        if IsWindowVisible(hwnd).as_bool() {
-            let mut buf = [0u16; 64];
-            let n = GetClassNameW(hwnd, &mut buf);
-            if n > 0 && String::from_utf16_lossy(&buf[..n as usize]) == "Xaml_WindowedPopupClass" {
-                let _ = ShowWindow(hwnd, SW_HIDE);
-            }
-        }
-        BOOL(1)
-    }
-    let _ = EnumWindows(Some(each), LPARAM(0));
-}
-
-unsafe fn send_vk_apps() {
-    let seq = [
-        INPUT {
-            r#type: INPUT_KEYBOARD,
-            Anonymous: INPUT_0 {
-                ki: KEYBDINPUT { wVk: VK_APPS, ..Default::default() },
-            },
-        },
-        INPUT {
-            r#type: INPUT_KEYBOARD,
-            Anonymous: INPUT_0 {
-                ki: KEYBDINPUT {
-                    wVk: VK_APPS,
-                    dwFlags: KEYEVENTF_KEYUP,
-                    ..Default::default()
-                },
-            },
-        },
-    ];
-    SendInput(&seq, std::mem::size_of::<INPUT>() as i32);
-}
-
-unsafe fn snapshot_visible_popups() -> HashSet<isize> {
-    let mut set = HashSet::new();
-    unsafe extern "system" fn each(hwnd: HWND, lp: LPARAM) -> BOOL {
-        if IsWindowVisible(hwnd).as_bool() {
-            let set = &mut *(lp.0 as *mut HashSet<isize>);
-            set.insert(hwnd.0 as isize);
-        }
-        BOOL(1)
-    }
-    let _ = EnumWindows(Some(each), LPARAM(&mut set as *mut HashSet<isize> as isize));
-    set
-}
-
-unsafe fn find_new_popup(before: &HashSet<isize>, ignore: HWND) -> Option<HWND> {
-    let mut found: Option<HWND> = None;
-    struct Ctx<'a> {
-        before: &'a HashSet<isize>,
-        ignore: isize,
-        found: &'a mut Option<HWND>,
-    }
-    unsafe extern "system" fn each(hwnd: HWND, lp: LPARAM) -> BOOL {
-        let ctx = &mut *(lp.0 as *mut Ctx);
-        let raw = hwnd.0 as isize;
-        if raw == ctx.ignore || ctx.before.contains(&raw) || !IsWindowVisible(hwnd).as_bool() {
-            return BOOL(1);
-        }
-        let mut cls_buf = [0u16; 64];
-        let n = GetClassNameW(hwnd, &mut cls_buf);
-        let cls = String::from_utf16_lossy(&cls_buf[..n.max(0) as usize]);
-        if cls == "BreezeOSTrayMenu"
-            || cls == "NacreMenu"
-            || cls == "TopLevelWindowForOverflowXamlIsland"
-            || cls == "Xaml_WindowedPopupClass"
-        {
-            return BOOL(1);
-        }
-        let mut r = RECT::default();
-        if GetWindowRect(hwnd, &mut r).is_ok()
-            && (r.right - r.left) >= 40
-            && (r.bottom - r.top) >= 24
-        {
-            *ctx.found = Some(hwnd);
-            return BOOL(0);
-        }
-        BOOL(1)
-    }
-    let mut ctx = Ctx { before, ignore: ignore.0 as isize, found: &mut found };
-    let _ = EnumWindows(Some(each), LPARAM(&mut ctx as *mut Ctx as isize));
-    found
-}
-
-unsafe fn position_popup_near(pop: HWND, sx: i32, sy: i32) {
-    let mut r = RECT::default();
-    if GetWindowRect(pop, &mut r).is_err() {
-        return;
-    }
-    let (pw, ph) = (r.right - r.left, r.bottom - r.top);
-    if pw < 20 || ph < 20 {
-        return;
-    }
-    let mon = crate::monitors::at(sx, sy).area;
-    let nx = sx.clamp(mon.x + 6, (mon.right() - pw - 6).max(mon.x + 6));
-    let ny = sy.clamp(mon.y + 6, (mon.bottom() - ph - 6).max(mon.y + 6));
-    let _ = SetWindowPos(pop, Some(HWND_TOPMOST), nx, ny, 0, 0, SWP_NOSIZE);
-    let _ = SetForegroundWindow(pop);
-}
-
-/// Opens the target app's native tray context menu directly at (sx, sy) using SetFocus + VK_APPS,
-/// pinning cursor at (sx, sy) so Explorer's VK_APPS handler cannot drop the cursor to the bottom-right chevron.
-pub fn open_native_context_menu(
-    item: &TrayItem,
-    sx: i32,
-    sy: i32,
-    on_done: impl FnOnce(isize) + Send + 'static,
-) -> bool {
-    if item.uia_index.is_none() && item.uia_name.is_empty() {
-        return false;
-    }
-    let uia_name = item.uia_name.clone();
-    let uia_index = item.uia_index;
-    std::thread::spawn(move || unsafe {
-        let com = CoInitializeEx(None, COINIT_MULTITHREADED).is_ok();
-        let before = snapshot_visible_popups();
-        let ov_hwnd = find_overflow_hwnd().unwrap_or_default();
-
-        let triggered = if let Some(ov) = HiddenOverflow::open() {
-            std::thread::sleep(Duration::from_millis(30));
-            if let Some(el) = find_uia_notify_element(ov.hwnd, &uia_name, uia_index) {
-                if let Ok(pat) = el.GetCurrentPattern(UIA_ScrollItemPatternId) {
-                    if let Ok(sc) = pat.cast::<IUIAutomationScrollItemPattern>() {
-                        let _ = sc.ScrollIntoView();
-                    }
-                }
-                let _ = el.SetFocus();
-                std::thread::sleep(Duration::from_millis(20));
-                hide_xaml_tooltips();
-                send_vk_apps();
-                let _ = SetCursorPos(sx, sy);
-                true
-            } else {
-                false
-            }
-        } else {
-            false
-        };
-        // HiddenOverflow::drop just hid ov, which causes Explorer to snap cursor to bottom-right chevron; immediately restore (sx, sy)
-        let _ = SetCursorPos(sx, sy);
-        hide_xaml_tooltips();
-
-        let mut opened_hwnd = 0isize;
-        if triggered {
-            for i in 0..40 {
-                // Keep cursor pinned at (sx, sy) during the first ~80ms so Explorer cannot yank it and legacy GetCursorPos() apps open right at (sx, sy)
-                if i < 14 {
-                    let _ = SetCursorPos(sx, sy);
-                }
-                std::thread::sleep(Duration::from_millis(6));
-                hide_xaml_tooltips();
-                if let Ok(m) = FindWindowW(w!("#32768"), None) {
-                    if !m.0.is_null() && IsWindowVisible(m).as_bool() {
-                        let _ = SetCursorPos(sx, sy);
-                        position_popup_near(m, sx, sy);
-                        opened_hwnd = m.0 as isize;
-                        break;
-                    }
-                }
-                if let Some(pop) = find_new_popup(&before, ov_hwnd) {
-                    let _ = SetCursorPos(sx, sy);
-                    position_popup_near(pop, sx, sy);
-                    opened_hwnd = pop.0 as isize;
-                    break;
-                }
-            }
-        }
-        hide_xaml_tooltips();
-        if com {
-            CoUninitialize();
-        }
-        on_done(opened_hwnd);
-    });
-    true
 }
 
 #[cfg(test)]
