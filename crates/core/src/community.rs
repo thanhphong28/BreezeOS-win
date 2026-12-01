@@ -375,7 +375,7 @@ mod tests {
     fn file_names_are_safe() {
         assert_eq!(file_name("Midnight Glass"), "Midnight Glass.breezetheme");
         assert_eq!(file_name("..\\..\\Windows/sys32:x"), "Windows sys32 x.breezetheme");
-        assert_eq!(file_name("   "), "Tema.breezetheme");
+        assert_eq!(file_name("   "), "Theme.breezetheme");
         assert_eq!(file_name(&"a".repeat(90)).len(), 40 + 1 + EXT.len());
     }
 }
