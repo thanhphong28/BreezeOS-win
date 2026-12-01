@@ -29,10 +29,10 @@ use windows::Win32::UI::Input::KeyboardAndMouse::{
 use windows::Win32::UI::Shell::ShellExecuteW;
 use windows::Win32::UI::WindowsAndMessaging::{
     EnumWindows, FindWindowExW, FindWindowW, GetClassNameW, GetWindowLongW, GetWindowRect,
-    GetWindowThreadProcessId, IsIconic, IsWindowVisible, PostMessageW, SetForegroundWindow,
-    SetLayeredWindowAttributes, SetWindowLongW, SetWindowPos, ShowWindow, GWL_EXSTYLE,
-    HWND_TOPMOST, LWA_ALPHA, SWP_NOMOVE, SWP_NOSIZE, SW_HIDE, SW_RESTORE, SW_SHOW, SW_SHOWNORMAL,
-    WM_CLOSE, WS_EX_LAYERED,
+    GetWindowThreadProcessId, IsIconic, IsWindowVisible, PostMessageW, SetCursorPos,
+    SetForegroundWindow, SetLayeredWindowAttributes, SetWindowLongW, SetWindowPos, ShowWindow,
+    GWL_EXSTYLE, HWND_TOPMOST, LWA_ALPHA, SWP_NOMOVE, SWP_NOSIZE, SW_HIDE, SW_RESTORE, SW_SHOW,
+    SW_SHOWNORMAL, WM_CLOSE, WS_EX_LAYERED,
 };
 use windows_core::Interface;
 
@@ -808,10 +808,11 @@ unsafe fn position_popup_near(pop: HWND, sx: i32, sy: i32) {
     let nx = sx.clamp(mon.x + 6, (mon.right() - pw - 6).max(mon.x + 6));
     let ny = sy.clamp(mon.y + 6, (mon.bottom() - ph - 6).max(mon.y + 6));
     let _ = SetWindowPos(pop, Some(HWND_TOPMOST), nx, ny, 0, 0, SWP_NOSIZE);
+    let _ = SetForegroundWindow(pop);
 }
 
-/// Opens the target app's native tray context menu directly at (sx, sy) using zero-mouse SetFocus + VK_APPS,
-/// returning the opened popup HWND (or 0 if none) via `on_done`.
+/// Opens the target app's native tray context menu directly at (sx, sy) using SetFocus + VK_APPS,
+/// pinning cursor at (sx, sy) so Explorer's VK_APPS handler cannot drop the cursor to the bottom-right chevron.
 pub fn open_native_context_menu(
     item: &TrayItem,
     sx: i32,
@@ -829,7 +830,7 @@ pub fn open_native_context_menu(
         let ov_hwnd = find_overflow_hwnd().unwrap_or_default();
 
         let triggered = if let Some(ov) = HiddenOverflow::open() {
-            std::thread::sleep(Duration::from_millis(35));
+            std::thread::sleep(Duration::from_millis(30));
             if let Some(el) = find_uia_notify_element(ov.hwnd, &uia_name, uia_index) {
                 if let Ok(pat) = el.GetCurrentPattern(UIA_ScrollItemPatternId) {
                     if let Ok(sc) = pat.cast::<IUIAutomationScrollItemPattern>() {
@@ -837,9 +838,10 @@ pub fn open_native_context_menu(
                     }
                 }
                 let _ = el.SetFocus();
-                std::thread::sleep(Duration::from_millis(25));
+                std::thread::sleep(Duration::from_millis(20));
                 hide_xaml_tooltips();
                 send_vk_apps();
+                let _ = SetCursorPos(sx, sy);
                 true
             } else {
                 false
@@ -847,21 +849,29 @@ pub fn open_native_context_menu(
         } else {
             false
         };
+        // HiddenOverflow::drop just hid ov, which causes Explorer to snap cursor to bottom-right chevron; immediately restore (sx, sy)
+        let _ = SetCursorPos(sx, sy);
         hide_xaml_tooltips();
 
         let mut opened_hwnd = 0isize;
         if triggered {
-            for _ in 0..32 {
-                std::thread::sleep(Duration::from_millis(10));
+            for i in 0..40 {
+                // Keep cursor pinned at (sx, sy) during the first ~80ms so Explorer cannot yank it and legacy GetCursorPos() apps open right at (sx, sy)
+                if i < 14 {
+                    let _ = SetCursorPos(sx, sy);
+                }
+                std::thread::sleep(Duration::from_millis(6));
                 hide_xaml_tooltips();
                 if let Ok(m) = FindWindowW(w!("#32768"), None) {
                     if !m.0.is_null() && IsWindowVisible(m).as_bool() {
+                        let _ = SetCursorPos(sx, sy);
                         position_popup_near(m, sx, sy);
                         opened_hwnd = m.0 as isize;
                         break;
                     }
                 }
                 if let Some(pop) = find_new_popup(&before, ov_hwnd) {
+                    let _ = SetCursorPos(sx, sy);
                     position_popup_near(pop, sx, sy);
                     opened_hwnd = pop.0 as isize;
                     break;

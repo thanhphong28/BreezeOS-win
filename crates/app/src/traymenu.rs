@@ -435,8 +435,11 @@ unsafe extern "system" fn tp_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
                 }
                 let _ = KillTimer(Some(hwnd), T_WATCH_CTX);
                 s.native_ctx_hwnd = None;
-                // Keep TrayPop open if user clicked back inside TrayPop; close if they clicked outside or picked an option
-                GetForegroundWindow() != hwnd && !s.opening_native_ctx && s.ctx_menu.is_none()
+                let stay = GetForegroundWindow() == hwnd || s.opening_native_ctx || s.ctx_menu.is_some();
+                if stay {
+                    let _ = SetWindowPos(hwnd, Some(HWND_TOPMOST), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+                }
+                !stay
             })
             .unwrap_or(false);
             if should_close {
@@ -517,6 +520,9 @@ unsafe extern "system" fn tp_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
 
             if let Some((item, sx, sy)) = picked {
                 if item.uia_index.is_some() || !item.uia_name.is_empty() {
+                    // Drop WS_EX_TOPMOST on TrayPop while native menu opens so non-topmost app menus ALWAYS render in front of TrayPop
+                    let _ = SetWindowPos(hwnd, Some(HWND_NOTOPMOST), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+                    let _ = BringWindowToTop(hwnd);
                     let hwnd_raw = hwnd.0 as isize;
                     tray::open_native_context_menu(&item, sx, sy, move |opened| unsafe {
                         let _ = PostMessageW(
@@ -550,9 +556,15 @@ unsafe extern "system" fn tp_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
                 s.opening_native_ctx = false;
                 let fb = s.pending_fallback.take();
                 if opened != 0 {
+                    let pop_h = HWND(opened as *mut _);
+                    // Explicitly place TrayPop right behind the app's native menu in Z-order and keep pop foreground
+                    let _ = SetWindowPos(hwnd, Some(pop_h), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+                    let _ = BringWindowToTop(pop_h);
+                    let _ = SetForegroundWindow(pop_h);
                     s.native_ctx_hwnd = Some(opened);
-                    SetTimer(Some(hwnd), T_WATCH_CTX, 120, None);
+                    SetTimer(Some(hwnd), T_WATCH_CTX, 100, None);
                 } else if let Some((item, sx, sy)) = fb {
+                    let _ = SetWindowPos(hwnd, Some(HWND_TOPMOST), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
                     let _ = SetForegroundWindow(hwnd);
                     let tier = {
                         let c = sys::conditions();
