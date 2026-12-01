@@ -16,6 +16,49 @@ fn store(v: i32) {
     }
 }
 
+const GUID_VIDEO_BRIGHTNESS: windows_core::GUID =
+    windows_core::GUID::from_u128(0xaded5e82_b909_4619_9949_f5d71dac0bcb);
+pub const WM_POWERBROADCAST_MSG: u32 = 0x0218;
+const PBT_POWERSETTINGCHANGE_ID: usize = 0x8013;
+
+/// Registers `hwnd` for Windows display brightness change notifications (works even when WMI events fail).
+pub fn watch_power_brightness(hwnd: isize) {
+    use windows::Win32::Foundation::HANDLE;
+    use windows::Win32::System::Power::RegisterPowerSettingNotification;
+    use windows::Win32::UI::WindowsAndMessaging::REGISTER_NOTIFICATION_FLAGS;
+    unsafe {
+        let _ = RegisterPowerSettingNotification(
+            HANDLE(hwnd as *mut _),
+            &GUID_VIDEO_BRIGHTNESS,
+            REGISTER_NOTIFICATION_FLAGS(0),
+        );
+    }
+}
+
+/// Parses a `WM_POWERBROADCAST` message and returns the new brightness percentage (0..=100) if it is a brightness event.
+pub unsafe fn parse_power_brightness(wp: usize, lp: isize) -> Option<u8> {
+    use windows::Win32::System::Power::POWERBROADCAST_SETTING;
+    if wp != PBT_POWERSETTINGCHANGE_ID || lp == 0 {
+        return None;
+    }
+    let pbs = &*(lp as *const POWERBROADCAST_SETTING);
+    if pbs.PowerSetting != GUID_VIDEO_BRIGHTNESS || pbs.DataLength < 4 {
+        return None;
+    }
+    let raw = std::ptr::read_unaligned(pbs.Data.as_ptr() as *const u32);
+    Some(raw.min(100) as u8)
+}
+
+/// Updates cached brightness from an external Windows notification and returns true if the value changed.
+pub fn sync_external(pct: u8) -> bool {
+    let clamped = pct.min(100) as i32;
+    if SOFT.load(Ordering::Relaxed) {
+        return false;
+    }
+    let prev = LEVEL.swap(clamped, Ordering::Relaxed);
+    prev != clamped
+}
+
 pub fn is_software() -> bool {
     SOFT.load(Ordering::Relaxed)
 }

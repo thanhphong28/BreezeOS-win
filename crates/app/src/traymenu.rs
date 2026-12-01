@@ -4,13 +4,12 @@ use crate::prefs;
 use nacre_core::display::Area;
 use nacre_platform::icons::{self, Bitmap, Worker};
 use nacre_platform::text::{measure, render, Style};
-use nacre_platform::tray::{self, ContextMenuResult, MenuBackend, NativeMenuItem, TrayItem};
+use nacre_platform::tray::{self, TrayItem};
 use nacre_platform::{log, sys};
 use nacre_ui::gfx::Gfx;
 use nacre_ui::glass::Tier;
 use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
-use std::sync::Mutex;
 use windows::core::w;
 use windows::Foundation::TimeSpan;
 use windows::UI::Color;
@@ -28,7 +27,6 @@ use windows_numerics::{Vector2, Vector3};
 
 const WM_TRAY_ICON: u32 = WM_APP + 210;
 const WM_TRAY_CLOSE: u32 = WM_APP + 211;
-const WM_TRAY_CTX_READY: u32 = WM_APP + 212;
 const WM_MOUSELEAVE_TM: u32 = 0x02A3;
 const T_DRAIN: usize = 1;
 
@@ -39,24 +37,6 @@ const PAD_DP: f32 = 12.0;
 const HEAD_DP: f32 = 30.0;
 
 type Rect = (f32, f32, f32, f32);
-
-enum CtxAction {
-    Fallback(TrayItem),
-    Native {
-        item: TrayItem,
-        backend: MenuBackend,
-        entries: Vec<NativeMenuItem>,
-    },
-}
-
-struct PendingCtx {
-    idx: usize,
-    sx: i32,
-    sy: i32,
-    result: ContextMenuResult,
-}
-
-static PENDING_CTX: Mutex<Option<PendingCtx>> = Mutex::new(None);
 
 struct TrayPop {
     popup: Popup,
@@ -72,8 +52,7 @@ struct TrayPop {
     requested: HashSet<String>,
     icon_cache: HashMap<String, Option<CompositionDrawingSurface>>,
     text_cache: HashMap<String, (CompositionDrawingSurface, i32, i32)>,
-    ctx_menu: Option<(Menu, CtxAction)>,
-    capturing_ctx: bool,
+    ctx_menu: Option<(Menu, TrayItem)>,
 }
 
 thread_local! {
@@ -136,9 +115,6 @@ pub fn is_open() -> bool {
 
 pub fn close() {
     tray::close_native_overflow();
-    if let Ok(mut g) = PENDING_CTX.lock() {
-        *g = None;
-    }
     if let Some(mut s) = TRAY_POP.with(|c| c.borrow_mut().take()) {
         if let Some((mut m, _)) = s.ctx_menu.take() {
             m.destroy();
@@ -220,7 +196,6 @@ fn open(comp: &Compositor, area: Area, anchor_cx: i32, anchor_y: i32, dpi: f32) 
         icon_cache: HashMap::new(),
         text_cache: HashMap::new(),
         ctx_menu: None,
-        capturing_ctx: false,
     });
     tp.render();
     let hwnd = tp.popup.hwnd;
@@ -335,23 +310,6 @@ impl TrayPop {
         };
         self.sprite(parent, &surf, x, cy - h as f32 / 2.0, w as f32, h as f32, op);
         w as f32
-    }
-
-    fn show_glass_menu(&mut self, hwnd: HWND, items: Vec<MItem>, sx: i32, sy: i32, action: CtxAction) {
-        if let Some((mut old, _)) = self.ctx_menu.take() {
-            old.destroy();
-        }
-        let tier = {
-            let c = sys::conditions();
-            if !c.transparency || c.battery_saver || c.remote_session { Tier::Solid } else { Tier::Full }
-        };
-        if let Ok(mut m) = Menu::new(&self.comp, hwnd, self.dpi, tier) {
-            if m.show_card(&self.comp, &self.gfx, items, sx, sy, false).is_ok() {
-                self.ctx_menu = Some((m, action));
-            } else {
-                m.destroy();
-            }
-        }
     }
 
     fn render(&mut self) {
@@ -510,92 +468,36 @@ unsafe extern "system" fn tp_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
         }
         WM_RBUTTONUP => {
             let (x, y) = ((lp.0 as i16) as f32, ((lp.0 >> 16) as i16) as f32);
-            let job = with_tp(|s| {
-                if s.capturing_ctx {
-                    return None;
-                }
+            let picked = with_tp(|s| {
                 let (_, idx) = s.hits.iter().rfind(|(r, _)| hit(*r, x, y)).copied()?;
                 let item = s.items.get(idx)?.clone();
-                if let Some((mut old, _)) = s.ctx_menu.take() {
-                    old.destroy();
-                }
                 let (sx, sy) = (s.popup.rect.0 + x.round() as i32, s.popup.rect.1 + y.round() as i32);
-                s.capturing_ctx = true;
-                let dark = prefs::look(prefs::Role::Themed).dark;
-                Some((idx, item, sx, sy, dark))
+                Some((item, sx, sy))
             })
             .flatten();
 
-            if let Some((idx, item, sx, sy, dark)) = job {
-                let hwnd_raw = hwnd.0 as isize;
-                std::thread::spawn(move || {
-                    let result = tray::capture_context_menu(&item, sx, sy, dark);
-                    if let Ok(mut g) = PENDING_CTX.lock() {
-                        *g = Some(PendingCtx { idx, sx, sy, result });
-                    }
-                    let _ = PostMessageW(Some(HWND(hwnd_raw as *mut _)), WM_TRAY_CTX_READY, WPARAM(0), LPARAM(0));
-                });
-            }
-            LRESULT(0)
-        }
-        m if m == WM_TRAY_CTX_READY => {
-            let pending = PENDING_CTX.lock().ok().and_then(|mut g| g.take());
-            let mut should_close = false;
-            if let Some(p) = pending {
-                with_tp(|s| {
-                    s.capturing_ctx = false;
-                    let Some(item) = s.items.get(p.idx).cloned() else {
-                        return;
-                    };
-                    match p.result {
-                        ContextMenuResult::Captured { items, backend } => {
-                            let menu_items: Vec<MItem> = items
-                                .iter()
-                                .enumerate()
-                                .map(|(i, it)| {
-                                    if it.separator {
-                                        MItem::separator()
-                                    } else {
-                                        let lbl = if it.checked {
-                                            format!("✓  {}", it.label)
-                                        } else {
-                                            it.label.clone()
-                                        };
-                                        let mut mi = MItem::action(100 + i, &lbl, it.enabled);
-                                        if !it.accel.is_empty() {
-                                            mi = mi.with_accel(&it.accel);
-                                        }
-                                        mi
-                                    }
-                                })
-                                .collect();
-                            let _ = SetForegroundWindow(hwnd);
-                            s.show_glass_menu(
-                                hwnd,
-                                menu_items,
-                                p.sx,
-                                p.sy,
-                                CtxAction::Native {
-                                    item,
-                                    backend,
-                                    entries: items,
-                                },
-                            );
+            if let Some((item, sx, sy)) = picked {
+                if item.uia_index.is_some() || !item.uia_name.is_empty() {
+                    close();
+                    tray::open_native_context_menu(&item, sx, sy);
+                } else {
+                    with_tp(|s| {
+                        if let Some((mut old, _)) = s.ctx_menu.take() {
+                            old.destroy();
                         }
-                        ContextMenuResult::NativeShown => {
-                            // App's own styled menu is already open at cursor; close TrayPop cleanly
-                            should_close = true;
+                        let tier = {
+                            let c = sys::conditions();
+                            if !c.transparency || c.battery_saver || c.remote_session { Tier::Solid } else { Tier::Full }
+                        };
+                        if let Ok(mut m) = Menu::new(&s.comp, hwnd, s.dpi, tier) {
+                            if m.show_card(&s.comp, &s.gfx, fallback_menu_items(&item), sx, sy, false).is_ok() {
+                                s.ctx_menu = Some((m, item));
+                            } else {
+                                m.destroy();
+                            }
                         }
-                        ContextMenuResult::Fallback => {
-                            let _ = SetForegroundWindow(hwnd);
-                            let menu_items = fallback_menu_items(&item);
-                            s.show_glass_menu(hwnd, menu_items, p.sx, p.sy, CtxAction::Fallback(item));
-                        }
-                    }
-                });
-            }
-            if should_close {
-                close();
+                    });
+                }
             }
             LRESULT(0)
         }
@@ -604,27 +506,15 @@ unsafe extern "system" fn tp_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
                 Open(TrayItem),
                 Folder(TrayItem),
                 Quit(TrayItem),
-                Native {
-                    item: TrayItem,
-                    backend: MenuBackend,
-                    entry: NativeMenuItem,
-                },
             }
             let act = with_tp(|s| {
-                let (mut m, action) = s.ctx_menu.take()?;
+                let (mut m, item) = s.ctx_menu.take()?;
                 m.destroy();
-                match action {
-                    CtxAction::Fallback(item) => match wp.0 {
-                        1 => Some(RunAct::Open(item)),
-                        2 => Some(RunAct::Folder(item)),
-                        3 => Some(RunAct::Quit(item)),
-                        _ => None,
-                    },
-                    CtxAction::Native { item, backend, entries } => {
-                        let i = wp.0.checked_sub(100)?;
-                        let entry = entries.get(i)?.clone();
-                        Some(RunAct::Native { item, backend, entry })
-                    }
+                match wp.0 {
+                    1 => Some(RunAct::Open(item)),
+                    2 => Some(RunAct::Folder(item)),
+                    3 => Some(RunAct::Quit(item)),
+                    _ => None,
                 }
             })
             .flatten();
@@ -642,10 +532,6 @@ unsafe extern "system" fn tp_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
                     close();
                     tray::quit_app(&it);
                 }
-                Some(RunAct::Native { item, backend, entry }) => {
-                    close();
-                    tray::invoke_context_item(&item, backend, entry);
-                }
                 None => {}
             }
             LRESULT(0)
@@ -660,8 +546,8 @@ unsafe extern "system" fn tp_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
         }
         WM_ACTIVATE => {
             if (wp.0 & 0xFFFF) == 0 {
-                let keep = with_tp(|s| s.ctx_menu.is_some() || s.capturing_ctx).unwrap_or(false);
-                if !keep {
+                let has_ctx = with_tp(|s| s.ctx_menu.is_some()).unwrap_or(false);
+                if !has_ctx {
                     let _ = PostMessageW(Some(hwnd), WM_TRAY_CLOSE, WPARAM(0), LPARAM(0));
                 }
             }

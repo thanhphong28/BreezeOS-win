@@ -1543,12 +1543,25 @@ fn slider_value(t: Rect, vertical: bool, x: f32, y: f32, dpi: f32) -> f32 {
     }
 }
 
+fn resize_fill(fill: &SpriteVisual, w: f32, h: f32) {
+    let _ = fill.SetSize(Vector2 { X: w, Y: h });
+    if let Ok(clip) = fill.Clip() {
+        if let Ok(gc) = clip.cast::<windows::UI::Composition::CompositionGeometricClip>() {
+            if let Ok(g) = gc.Geometry() {
+                if let Ok(rg) = g.cast::<windows::UI::Composition::CompositionRoundedRectangleGeometry>() {
+                    let _ = rg.SetSize(Vector2 { X: w, Y: h });
+                }
+            }
+        }
+    }
+}
+
 fn place_slider(fill: &SpriteVisual, thumb: &[SpriteVisual], t: Rect, frac: f32, dpi: f32) {
     let th = t.3 - 20.0 * dpi;
     let (kw, kh) = (KNOB.0 * dpi, KNOB.1 * dpi);
     let kx = nacre_core::hud::slider::pos_of(frac, t.0 + kw / 2.0, (t.2 - kw).max(1.0), false);
     let cy = t.1 + t.3 / 2.0;
-    let _ = fill.SetSize(Vector2 { X: (kx - t.0).max(th), Y: th });
+    resize_fill(fill, (kx - t.0).max(th), th);
     for (j, s) in thumb.iter().enumerate() {
         let inset = [-1.0, 0.0, 1.5].get(j).copied().unwrap_or(0.0) * dpi;
         let _ = s.SetOffset(Vector3 { X: kx - kw / 2.0 + inset, Y: cy - kh / 2.0 + inset, Z: 0.0 });
@@ -1561,7 +1574,7 @@ fn place_slider_v(fill: &SpriteVisual, thumb: &[SpriteVisual], t: Rect, frac: f3
     let ky = nacre_core::hud::slider::pos_of(frac, t.1 + kh / 2.0, (t.3 - kh).max(1.0), true);
     let cx = t.0 + t.2 / 2.0;
     let _ = fill.SetOffset(Vector3 { X: cx - tw / 2.0, Y: ky, Z: 0.0 });
-    let _ = fill.SetSize(Vector2 { X: tw, Y: (t.1 + t.3 - ky).max(tw) });
+    resize_fill(fill, tw, (t.1 + t.3 - ky).max(tw));
     for (j, s) in thumb.iter().enumerate() {
         let inset = [-1.0, 0.0, 1.5].get(j).copied().unwrap_or(0.0) * dpi;
         let _ = s.SetOffset(Vector3 { X: cx - kw / 2.0 + inset, Y: ky - kh / 2.0 + inset, Z: 0.0 });

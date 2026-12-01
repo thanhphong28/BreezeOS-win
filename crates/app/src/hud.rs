@@ -136,6 +136,7 @@ pub struct Hud {
     dragging: Option<usize>,
     last_glyph: [String; 2],
     osd_step: usize,
+    bright_primed: bool,
 }
 
 fn xy_y(lp: LPARAM) -> f32 {
@@ -298,12 +299,14 @@ impl Hud {
                 dragging: None,
                 last_glyph: [String::new(), String::new()],
                 osd_step: 0,
+                bright_primed: false,
             });
             hud.update_values(false);
             hud.update_title(0);
             hud.update_title(1);
             SetWindowLongPtrW(ctl, GWLP_USERDATA, Box::into_raw(hud) as isize);
             services::register_hud(ctl);
+            brightness::watch_power_brightness(ctl.0 as isize);
             crate::prefs::listen(ctl);
             log::line("hud", &format!("dibuat tier={tier:?} dpi={dpi}"));
             Ok(ctl)
@@ -583,6 +586,19 @@ impl Hud {
                 }
             }
             WM_DISPLAYCHANGE => {}
+            m if m == brightness::WM_POWERBROADCAST_MSG => {
+                if let Some(pct) = unsafe { brightness::parse_power_brightness(w.0, l.0) } {
+                    let changed = brightness::sync_external(pct);
+                    if !self.bright_primed {
+                        self.bright_primed = true;
+                        if changed {
+                            self.update_values(false);
+                        }
+                    } else if changed {
+                        self.on_message(WM_BRIGHT, WPARAM(0), LPARAM(0));
+                    }
+                }
+            }
             crate::prefs::WM_PREFS => {
                 let p = crate::prefs::glass((10.0, 10.0), 22.0 * self.dpi, crate::prefs::Role::Dark);
                 for b in self.bars.iter_mut() {
