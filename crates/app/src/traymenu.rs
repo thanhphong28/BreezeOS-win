@@ -4,7 +4,7 @@ use crate::prefs;
 use nacre_core::display::Area;
 use nacre_platform::icons::{self, Bitmap, Worker};
 use nacre_platform::text::{measure, render, Style};
-use nacre_platform::tray::{self, ContextMenuResult, NativeMenuItem, TrayItem};
+use nacre_platform::tray::{self, ContextMenuResult, MenuBackend, NativeMenuItem, TrayItem};
 use nacre_platform::{log, sys};
 use nacre_ui::gfx::Gfx;
 use nacre_ui::glass::Tier;
@@ -44,10 +44,8 @@ enum CtxAction {
     Fallback(TrayItem),
     Native {
         item: TrayItem,
-        owner_hwnd: isize,
+        backend: MenuBackend,
         entries: Vec<NativeMenuItem>,
-        sx: i32,
-        sy: i32,
     },
 }
 
@@ -550,7 +548,7 @@ unsafe extern "system" fn tp_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
                         return;
                     };
                     match p.result {
-                        ContextMenuResult::Captured { items, owner_hwnd } => {
+                        ContextMenuResult::Captured { items, backend } => {
                             let menu_items: Vec<MItem> = items
                                 .iter()
                                 .enumerate()
@@ -579,10 +577,8 @@ unsafe extern "system" fn tp_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
                                 p.sy,
                                 CtxAction::Native {
                                     item,
-                                    owner_hwnd,
+                                    backend,
                                     entries: items,
-                                    sx: p.sx,
-                                    sy: p.sy,
                                 },
                             );
                         }
@@ -610,11 +606,8 @@ unsafe extern "system" fn tp_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
                 Quit(TrayItem),
                 Native {
                     item: TrayItem,
-                    owner_hwnd: isize,
-                    pos: u32,
-                    cmd_id: u32,
-                    sx: i32,
-                    sy: i32,
+                    backend: MenuBackend,
+                    entry: NativeMenuItem,
                 },
             }
             let act = with_tp(|s| {
@@ -627,17 +620,10 @@ unsafe extern "system" fn tp_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
                         3 => Some(RunAct::Quit(item)),
                         _ => None,
                     },
-                    CtxAction::Native { item, owner_hwnd, entries, sx, sy } => {
+                    CtxAction::Native { item, backend, entries } => {
                         let i = wp.0.checked_sub(100)?;
-                        let entry = entries.get(i)?;
-                        Some(RunAct::Native {
-                            item,
-                            owner_hwnd,
-                            pos: entry.pos,
-                            cmd_id: entry.id,
-                            sx,
-                            sy,
-                        })
+                        let entry = entries.get(i)?.clone();
+                        Some(RunAct::Native { item, backend, entry })
                     }
                 }
             })
@@ -656,9 +642,9 @@ unsafe extern "system" fn tp_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
                     close();
                     tray::quit_app(&it);
                 }
-                Some(RunAct::Native { item, owner_hwnd, pos, cmd_id, sx, sy }) => {
+                Some(RunAct::Native { item, backend, entry }) => {
                     close();
-                    tray::invoke_context_item(&item, owner_hwnd, pos, cmd_id, sx, sy);
+                    tray::invoke_context_item(&item, backend, entry);
                 }
                 None => {}
             }

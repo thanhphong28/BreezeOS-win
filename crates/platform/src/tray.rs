@@ -21,8 +21,11 @@ use windows::Win32::System::Threading::{
     PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_TERMINATE,
 };
 use windows::Win32::UI::Accessibility::{
-    CUIAutomation, IUIAutomation, IUIAutomationInvokePattern, TreeScope_Descendants,
-    UIA_InvokePatternId,
+    CUIAutomation, IUIAutomation, IUIAutomationElement, IUIAutomationInvokePattern,
+    IUIAutomationScrollItemPattern, IUIAutomationTogglePattern, ToggleState_On,
+    TreeScope_Descendants, UIA_CheckBoxControlTypeId, UIA_InvokePatternId,
+    UIA_MenuItemControlTypeId, UIA_ScrollItemPatternId, UIA_SeparatorControlTypeId,
+    UIA_TogglePatternId,
 };
 use windows::Win32::UI::Input::KeyboardAndMouse::{
     SendInput, INPUT, INPUT_0, INPUT_KEYBOARD, INPUT_MOUSE, KEYBDINPUT, KEYEVENTF_KEYUP,
@@ -37,7 +40,7 @@ use windows::Win32::UI::WindowsAndMessaging::{
     PostMessageW, SendMessageW, SetCursorPos, SetForegroundWindow, SetLayeredWindowAttributes,
     SetWindowLongW, SetWindowPos, ShowWindow, GUITHREADINFO, GWL_EXSTYLE, GW_OWNER, HMENU,
     HWND_TOPMOST, LWA_ALPHA, MENUITEMINFOW, MFS_CHECKED, MFS_DISABLED, MFS_GRAYED, MFT_OWNERDRAW,
-    MFT_SEPARATOR, MF_BYPOSITION, MIIM_FTYPE, MIIM_ID, MIIM_STATE, MIIM_SUBMENU, SWP_NOACTIVATE,
+    MFT_SEPARATOR, MF_BYPOSITION, MIIM_FTYPE, MIIM_ID, MIIM_STATE, MIIM_SUBMENU, SWP_NOMOVE,
     SWP_NOSIZE, SW_HIDE, SW_RESTORE, SW_SHOW, SW_SHOWNORMAL, WM_CLOSE, WM_COMMAND, WS_EX_LAYERED,
 };
 use windows_core::Interface;
@@ -54,11 +57,18 @@ pub struct TrayItem {
 }
 
 #[derive(Clone, Debug)]
+pub enum MenuBackend {
+    HMenu { owner_hwnd: isize },
+    Uia,
+}
+
+#[derive(Clone, Debug)]
 pub struct NativeMenuItem {
     pub id: u32,
     pub pos: u32,
     pub label: String,
     pub accel: String,
+    pub uia_name: String,
     pub enabled: bool,
     pub checked: bool,
     pub separator: bool,
@@ -66,12 +76,12 @@ pub struct NativeMenuItem {
 
 #[derive(Clone, Debug)]
 pub enum ContextMenuResult {
-    /// Captured readable Win32 popup menu items to render in BreezeOS's Liquid Glass menu.
+    /// Captured readable menu items (from Win32 HMENU or Chromium/Electron/WinUI UIA) to render in BreezeOS Liquid Glass Menu.
     Captured {
         items: Vec<NativeMenuItem>,
-        owner_hwnd: isize,
+        backend: MenuBackend,
     },
-    /// App opened an owner-drawn or custom popup menu at (sx, sy); styled with DWM dark+rounded+acrylic.
+    /// App opened an unreadable owner-drawn menu; kept open at cursor & styled with DWM.
     NativeShown,
     /// No native menu detected; show BreezeOS fallback menu.
     Fallback,
@@ -303,14 +313,12 @@ fn match_proc_for_name<'a>(
     if low.is_empty() {
         return None;
     }
-    // 1. Exact or prefix match against NotifyIconSettings tooltips
     for r in reg {
         let rn = r.name.trim().to_lowercase();
         if !rn.is_empty() && (low == rn || low.starts_with(&rn) || rn.starts_with(&low)) {
             return Some((r.exe.clone(), r.pid));
         }
     }
-    // 2. Well-known Windows tray app aliases
     let aliases: [(&str, &str); 9] = [
         ("windows security", "securityhealthsystray.exe"),
         ("microsoft edge", "msedge.exe"),
@@ -329,7 +337,6 @@ fn match_proc_for_name<'a>(
             }
         }
     }
-    // 3. Match first word or substring against running process exe stems (>= 3 chars)
     let first_tok = low
         .split(|c: char| !c.is_alphanumeric())
         .find(|s| s.len() >= 3)
@@ -419,7 +426,7 @@ struct HiddenOverflow {
 }
 
 impl HiddenOverflow {
-    /// Opens TopLevelWindowForOverflowXamlIsland at alpha=1 (invisible to eye, still receives clicks).
+    /// Opens TopLevelWindowForOverflowXamlIsland at alpha=1 (invisible, receives clicks) and brings it topmost.
     unsafe fn open() -> Option<Self> {
         let ov = find_overflow_hwnd()?;
         let orig_ex = GetWindowLongW(ov, GWL_EXSTYLE);
@@ -443,8 +450,17 @@ impl HiddenOverflow {
                 }
                 std::thread::sleep(Duration::from_millis(12));
             }
-            std::thread::sleep(Duration::from_millis(35));
         }
+        if !IsWindowVisible(ov).as_bool() {
+            let _ = SetLayeredWindowAttributes(ov, COLORREF(0), 255, LWA_ALPHA);
+            SetWindowLongW(ov, GWL_EXSTYLE, orig_ex);
+            return None;
+        }
+        // Re-apply layered alpha=1 after XAML shows and force TOPMOST + foreground so clicks never pass through
+        SetWindowLongW(ov, GWL_EXSTYLE, orig_ex | WS_EX_LAYERED.0 as i32);
+        let _ = SetLayeredWindowAttributes(ov, COLORREF(0), 1, LWA_ALPHA);
+        let _ = SetWindowPos(ov, Some(HWND_TOPMOST), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE);
+        let _ = SetForegroundWindow(ov);
         Some(Self { hwnd: ov, orig_ex })
     }
 }
@@ -505,7 +521,6 @@ pub fn list() -> Vec<TrayItem> {
         if !names.is_empty() {
             names
         } else {
-            // First query after shell restart may need one invisible open to hydrate XAML tree
             let _guard = unsafe { HiddenOverflow::open() };
             query_overflow_uia_names(ov)
         }
@@ -585,7 +600,7 @@ unsafe fn find_uia_notify_element(
     ov: HWND,
     uia_name: &str,
     uia_index: Option<usize>,
-) -> Option<windows::Win32::UI::Accessibility::IUIAutomationElement> {
+) -> Option<IUIAutomationElement> {
     let bridge = FindWindowExW(
         Some(ov),
         None,
@@ -814,11 +829,17 @@ unsafe fn find_new_popup(before: &HashSet<isize>, ignore: HWND) -> Option<HWND> 
         let mut cls_buf = [0u16; 64];
         let n = GetClassNameW(hwnd, &mut cls_buf);
         let cls = String::from_utf16_lossy(&cls_buf[..n.max(0) as usize]);
-        if cls == "BreezeOSTrayMenu" || cls == "NacreMenu" || cls == "TopLevelWindowForOverflowXamlIsland" {
+        if cls == "BreezeOSTrayMenu"
+            || cls == "NacreMenu"
+            || cls == "TopLevelWindowForOverflowXamlIsland"
+        {
             return BOOL(1);
         }
         let mut r = RECT::default();
-        if GetWindowRect(hwnd, &mut r).is_ok() && (r.right - r.left) >= 40 && (r.bottom - r.top) >= 24 {
+        if GetWindowRect(hwnd, &mut r).is_ok()
+            && (r.right - r.left) >= 40
+            && (r.bottom - r.top) >= 24
+        {
             *ctx.found = Some(hwnd);
             return BOOL(0);
         }
@@ -873,6 +894,7 @@ unsafe fn read_hmenu_items(menu_hwnd: HWND) -> (Vec<NativeMenuItem>, isize) {
                     pos,
                     label: String::new(),
                     accel: String::new(),
+                    uia_name: String::new(),
                     enabled: false,
                     checked: false,
                     separator: true,
@@ -888,7 +910,6 @@ unsafe fn read_hmenu_items(menu_hwnd: HWND) -> (Vec<NativeMenuItem>, isize) {
             None => (strip_menu_accel(&raw), String::new()),
         };
         if label.is_empty() {
-            // Owner-drawn menus with empty text cannot be faithfully cloned
             if info.fType.0 & MFT_OWNERDRAW.0 != 0 {
                 return (Vec::new(), owner_hwnd);
             }
@@ -903,6 +924,7 @@ unsafe fn read_hmenu_items(menu_hwnd: HWND) -> (Vec<NativeMenuItem>, isize) {
             pos,
             label: if is_sub { format!("{label}  ›") } else { label },
             accel,
+            uia_name: String::new(),
             enabled,
             checked,
             separator: false,
@@ -917,40 +939,145 @@ unsafe fn read_hmenu_items(menu_hwnd: HWND) -> (Vec<NativeMenuItem>, isize) {
     (out, owner_hwnd)
 }
 
-unsafe fn trigger_hidden_right_click(uia_name: &str, uia_index: Option<usize>, sx: i32, sy: i32) -> bool {
+unsafe fn read_uia_popup_items(pop_hwnd: HWND) -> Vec<NativeMenuItem> {
+    let Ok(uia) = CoCreateInstance::<_, IUIAutomation>(&CUIAutomation, None, CLSCTX_INPROC_SERVER)
+    else {
+        return Vec::new();
+    };
+    let Ok(root) = uia.ElementFromHandle(pop_hwnd) else {
+        return Vec::new();
+    };
+    let Ok(cond) = uia.CreateTrueCondition() else {
+        return Vec::new();
+    };
+    let Ok(arr) = root.FindAll(TreeScope_Descendants, &cond) else {
+        return Vec::new();
+    };
+    let n = arr.Length().unwrap_or(0);
+    let mut out = Vec::new();
+    let mut pos = 0u32;
+    let mut readable = 0usize;
+    for i in 0..n {
+        let Ok(el) = arr.GetElement(i) else { continue };
+        let Ok(ct) = el.CurrentControlType() else { continue };
+        if ct == UIA_SeparatorControlTypeId {
+            if out.last().map(|e: &NativeMenuItem| !e.separator).unwrap_or(false) {
+                out.push(NativeMenuItem {
+                    id: 0,
+                    pos,
+                    label: String::new(),
+                    accel: String::new(),
+                    uia_name: String::new(),
+                    enabled: false,
+                    checked: false,
+                    separator: true,
+                });
+            }
+            continue;
+        }
+        if ct != UIA_MenuItemControlTypeId && ct != UIA_CheckBoxControlTypeId {
+            continue;
+        }
+        let raw_name = el.CurrentName().map(|b| b.to_string()).unwrap_or_default();
+        let trimmed = raw_name.trim().to_string();
+        if trimmed.is_empty() {
+            continue;
+        }
+        let enabled = el.CurrentIsEnabled().map(|b| b.as_bool()).unwrap_or(true);
+        let checked = el
+            .GetCurrentPattern(UIA_TogglePatternId)
+            .ok()
+            .and_then(|p| p.cast::<IUIAutomationTogglePattern>().ok())
+            .and_then(|t| t.CurrentToggleState().ok())
+            .map(|st| st == ToggleState_On)
+            .unwrap_or(false);
+        let (label, accel) = match trimmed.split_once('\t') {
+            Some((l, a)) => (l.trim().to_string(), a.trim().to_string()),
+            None => (trimmed, String::new()),
+        };
+        readable += 1;
+        out.push(NativeMenuItem {
+            id: 0,
+            pos,
+            label,
+            accel,
+            uia_name: raw_name,
+            enabled,
+            checked,
+            separator: false,
+        });
+        pos += 1;
+    }
+    while out.last().map(|e| e.separator).unwrap_or(false) {
+        out.pop();
+    }
+    if readable == 0 {
+        out.clear();
+    }
+    out
+}
+
+/// Waits until the XAML overflow slide-up animation finishes so BoundingRectangle matches actual hit-test position.
+unsafe fn wait_stable_icon_rect(ov: HWND, el: &IUIAutomationElement) -> Option<RECT> {
+    if let Ok(pat) = el.GetCurrentPattern(UIA_ScrollItemPatternId) {
+        if let Ok(sc) = pat.cast::<IUIAutomationScrollItemPattern>() {
+            let _ = sc.ScrollIntoView();
+        }
+    }
+    // Windows 11 overflow XAML island animates upward ~40px over ~120ms; wait for two identical rects.
+    let mut prev_ov = RECT::default();
+    let mut prev_el = RECT::default();
+    let mut stable = 0u32;
+    for _ in 0..14 {
+        std::thread::sleep(Duration::from_millis(20));
+        let mut cur_ov = RECT::default();
+        let _ = GetWindowRect(ov, &mut cur_ov);
+        let Ok(cur_el) = el.CurrentBoundingRectangle() else {
+            return None;
+        };
+        if (cur_el.right - cur_el.left) > 4
+            && (cur_el.bottom - cur_el.top) > 4
+            && cur_ov.left == prev_ov.left
+            && cur_ov.top == prev_ov.top
+            && cur_el.left == prev_el.left
+            && cur_el.top == prev_el.top
+        {
+            stable += 1;
+            if stable >= 2 {
+                return Some(cur_el);
+            }
+        } else {
+            stable = 0;
+        }
+        prev_ov = cur_ov;
+        prev_el = cur_el;
+    }
+    el.CurrentBoundingRectangle().ok().filter(|r| (r.right - r.left) > 4 && (r.bottom - r.top) > 4)
+}
+
+/// Triggers a right-click on the exact NotifyItemIcon without moving ov.hwnd, then immediately restores cursor.
+unsafe fn trigger_hidden_right_click(uia_name: &str, uia_index: Option<usize>) -> bool {
     let Some(ov) = HiddenOverflow::open() else {
         return false;
     };
     let Some(el) = find_uia_notify_element(ov.hwnd, uia_name, uia_index) else {
         return false;
     };
-    let Ok(el_r) = el.CurrentBoundingRectangle() else {
+    let Some(el_r) = wait_stable_icon_rect(ov.hwnd, &el) else {
         return false;
     };
-    let mut ov_r = RECT::default();
-    if GetWindowRect(ov.hwnd, &mut ov_r).is_err() {
-        return false;
-    }
-    let icon_cx = (el_r.left + el_r.right) / 2;
-    let icon_cy = (el_r.top + el_r.bottom) / 2;
-    // Align target icon directly beneath the user's cursor (sx, sy) so there is zero cursor jump
-    let dx = sx - icon_cx;
-    let dy = sy - icon_cy;
-    let _ = SetWindowPos(
-        ov.hwnd,
-        Some(HWND_TOPMOST),
-        ov_r.left + dx,
-        ov_r.top + dy,
-        0,
-        0,
-        SWP_NOSIZE | SWP_NOACTIVATE,
-    );
-    let _ = SetCursorPos(sx, sy);
+    let mut orig_pt = POINT::default();
+    let _ = GetCursorPos(&mut orig_pt);
+    let cx = (el_r.left + el_r.right) / 2;
+    let cy = (el_r.top + el_r.bottom) / 2;
+
+    let _ = SetWindowPos(ov.hwnd, Some(HWND_TOPMOST), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE);
+    let _ = SetCursorPos(cx, cy);
     std::thread::sleep(Duration::from_millis(16));
     send_mouse(MOUSEEVENTF_RIGHTDOWN);
-    std::thread::sleep(Duration::from_millis(20));
+    std::thread::sleep(Duration::from_millis(22));
     send_mouse(MOUSEEVENTF_RIGHTUP);
-    // Drop `ov` immediately hides & restores TopLevelWindowForOverflowXamlIsland
+    let _ = SetCursorPos(orig_pt.x, orig_pt.y);
     true
 }
 
@@ -963,7 +1090,7 @@ pub fn capture_context_menu(item: &TrayItem, sx: i32, sy: i32, dark: bool) -> Co
         let com = CoInitializeEx(None, COINIT_MULTITHREADED).is_ok();
         let before = snapshot_visible_popups();
         let ov_hwnd = find_overflow_hwnd().unwrap_or_default();
-        let clicked = trigger_hidden_right_click(&item.uia_name, item.uia_index, sx, sy);
+        let clicked = trigger_hidden_right_click(&item.uia_name, item.uia_index);
         if !clicked {
             if com {
                 CoUninitialize();
@@ -973,17 +1100,20 @@ pub fn capture_context_menu(item: &TrayItem, sx: i32, sy: i32, dark: bool) -> Co
 
         let mut result = ContextMenuResult::Fallback;
         for _ in 0..24 {
-            std::thread::sleep(Duration::from_millis(12));
+            std::thread::sleep(Duration::from_millis(14));
             if let Ok(m) = FindWindowW(w!("#32768"), None) {
                 if !m.0.is_null() && IsWindowVisible(m).as_bool() {
                     let (items, owner_hwnd) = read_hmenu_items(m);
                     if !items.is_empty() {
-                        // Dismiss native #32768 immediately so only BreezeOS Liquid Glass Menu shows
                         let _ = PostMessageW(Some(m), WM_CLOSE, WPARAM(0), LPARAM(0));
                         send_esc();
-                        result = ContextMenuResult::Captured { items, owner_hwnd };
+                        result = ContextMenuResult::Captured {
+                            items,
+                            backend: MenuBackend::HMenu { owner_hwnd },
+                        };
                     } else {
-                        // Owner-drawn #32768 (e.g. Vikey): keep it open at cursor & style with DWM
+                        // Owner-drawn #32768 (e.g. Vikey): move near cursor & style with DWM
+                        let _ = SetWindowPos(m, Some(HWND_TOPMOST), sx, sy, 0, 0, SWP_NOSIZE);
                         style_native_popup(m, dark);
                         result = ContextMenuResult::NativeShown;
                     }
@@ -991,9 +1121,20 @@ pub fn capture_context_menu(item: &TrayItem, sx: i32, sy: i32, dark: bool) -> Co
                 }
             }
             if let Some(pop) = find_new_popup(&before, ov_hwnd) {
-                // Custom Electron/Chromium/Flutter/Qt popup (e.g. Discord, Zalo, RustDesk)
-                style_native_popup(pop, dark);
-                result = ContextMenuResult::NativeShown;
+                // Custom Chromium/Electron/WinUI popup (Edge, Chrome, Discord, Antigravity, Teams, etc.)
+                let uia_items = read_uia_popup_items(pop);
+                if !uia_items.is_empty() {
+                    send_esc();
+                    let _ = PostMessageW(Some(pop), WM_CLOSE, WPARAM(0), LPARAM(0));
+                    result = ContextMenuResult::Captured {
+                        items: uia_items,
+                        backend: MenuBackend::Uia,
+                    };
+                } else {
+                    let _ = SetWindowPos(pop, Some(HWND_TOPMOST), sx, sy, 0, 0, SWP_NOSIZE);
+                    style_native_popup(pop, dark);
+                    result = ContextMenuResult::NativeShown;
+                }
                 break;
             }
         }
@@ -1004,53 +1145,144 @@ pub fn capture_context_menu(item: &TrayItem, sx: i32, sy: i32, dark: bool) -> Co
     }
 }
 
-/// Executes a captured native menu item (supports both WM_COMMAND and TPM_RETURNCMD apps).
-pub fn invoke_context_item(item: &TrayItem, owner_hwnd: isize, pos: u32, cmd_id: u32, sx: i32, sy: i32) {
+unsafe fn invoke_uia_popup_item(pop: HWND, target_name: &str, target_pos: u32) -> bool {
+    let Ok(uia) = CoCreateInstance::<_, IUIAutomation>(&CUIAutomation, None, CLSCTX_INPROC_SERVER)
+    else {
+        return false;
+    };
+    let Ok(root) = uia.ElementFromHandle(pop) else {
+        return false;
+    };
+    let Ok(cond) = uia.CreateTrueCondition() else {
+        return false;
+    };
+    let Ok(arr) = root.FindAll(TreeScope_Descendants, &cond) else {
+        return false;
+    };
+    let n = arr.Length().unwrap_or(0);
+    let mut by_pos: Option<IUIAutomationElement> = None;
+    let mut pos = 0u32;
+    let mut target: Option<IUIAutomationElement> = None;
+    for i in 0..n {
+        let Ok(el) = arr.GetElement(i) else { continue };
+        let Ok(ct) = el.CurrentControlType() else { continue };
+        if ct != UIA_MenuItemControlTypeId && ct != UIA_CheckBoxControlTypeId {
+            continue;
+        }
+        let name = el.CurrentName().map(|b| b.to_string()).unwrap_or_default();
+        if name.trim().is_empty() {
+            continue;
+        }
+        if !target_name.is_empty() && name == target_name {
+            target = Some(el);
+            break;
+        }
+        if pos == target_pos {
+            by_pos = Some(el);
+        }
+        pos += 1;
+    }
+    let Some(el) = target.or(by_pos) else {
+        return false;
+    };
+    if let Ok(pat) = el.GetCurrentPattern(UIA_InvokePatternId) {
+        if let Ok(inv) = pat.cast::<IUIAutomationInvokePattern>() {
+            if inv.Invoke().is_ok() {
+                return true;
+            }
+        }
+    }
+    if let Ok(pat) = el.GetCurrentPattern(UIA_TogglePatternId) {
+        if let Ok(tog) = pat.cast::<IUIAutomationTogglePattern>() {
+            if tog.Toggle().is_ok() {
+                return true;
+            }
+        }
+    }
+    if let Ok(rc) = el.CurrentBoundingRectangle() {
+        if (rc.right - rc.left) > 4 && (rc.bottom - rc.top) > 4 {
+            let mut orig_pt = POINT::default();
+            let _ = GetCursorPos(&mut orig_pt);
+            let _ = SetCursorPos((rc.left + rc.right) / 2, (rc.top + rc.bottom) / 2);
+            std::thread::sleep(Duration::from_millis(12));
+            send_mouse(MOUSEEVENTF_LEFTDOWN);
+            std::thread::sleep(Duration::from_millis(16));
+            send_mouse(MOUSEEVENTF_LEFTUP);
+            let _ = SetCursorPos(orig_pt.x, orig_pt.y);
+            return true;
+        }
+    }
+    false
+}
+
+/// Executes a captured native menu item (Win32 HMENU or Chromium/Electron/WinUI UIA popup).
+pub fn invoke_context_item(item: &TrayItem, backend: MenuBackend, entry: NativeMenuItem) {
     let uia_name = item.uia_name.clone();
     let uia_index = item.uia_index;
     std::thread::spawn(move || unsafe {
         let com = CoInitializeEx(None, COINIT_MULTITHREADED).is_ok();
+        let before = snapshot_visible_popups();
+        let ov_hwnd = find_overflow_hwnd().unwrap_or_default();
         let mut orig_pt = POINT::default();
         let _ = GetCursorPos(&mut orig_pt);
 
         let mut executed = false;
-        if trigger_hidden_right_click(&uia_name, uia_index, sx, sy) {
+        if trigger_hidden_right_click(&uia_name, uia_index) {
             for _ in 0..24 {
-                std::thread::sleep(Duration::from_millis(10));
-                if let Ok(m) = FindWindowW(w!("#32768"), None) {
-                    if !m.0.is_null() && IsWindowVisible(m).as_bool() {
-                        // Make #32768 invisible while clicking target item pos
-                        let ex = GetWindowLongW(m, GWL_EXSTYLE);
-                        SetWindowLongW(m, GWL_EXSTYLE, ex | WS_EX_LAYERED.0 as i32);
-                        let _ = SetLayeredWindowAttributes(m, COLORREF(0), 1, LWA_ALPHA);
+                std::thread::sleep(Duration::from_millis(12));
+                match &backend {
+                    MenuBackend::HMenu { .. } => {
+                        if let Ok(m) = FindWindowW(w!("#32768"), None) {
+                            if !m.0.is_null() && IsWindowVisible(m).as_bool() {
+                                let ex = GetWindowLongW(m, GWL_EXSTYLE);
+                                SetWindowLongW(m, GWL_EXSTYLE, ex | WS_EX_LAYERED.0 as i32);
+                                let _ = SetLayeredWindowAttributes(m, COLORREF(0), 1, LWA_ALPHA);
 
-                        let hmenu = HMENU(SendMessageW(m, MN_GETHMENU, Some(WPARAM(0)), Some(LPARAM(0))).0 as *mut _);
-                        let mut rc = RECT::default();
-                        if !hmenu.0.is_null() && GetMenuItemRect(None, hmenu, pos, &mut rc).is_ok() {
-                            let cx = (rc.left + rc.right) / 2;
-                            let cy = (rc.top + rc.bottom) / 2;
-                            let _ = SetCursorPos(cx, cy);
-                            std::thread::sleep(Duration::from_millis(12));
-                            send_mouse(MOUSEEVENTF_LEFTDOWN);
-                            std::thread::sleep(Duration::from_millis(16));
-                            send_mouse(MOUSEEVENTF_LEFTUP);
-                            let _ = SetCursorPos(orig_pt.x, orig_pt.y);
-                            executed = true;
-                        } else {
-                            send_esc();
+                                let hmenu = HMENU(
+                                    SendMessageW(m, MN_GETHMENU, Some(WPARAM(0)), Some(LPARAM(0))).0 as *mut _,
+                                );
+                                let mut rc = RECT::default();
+                                if !hmenu.0.is_null() && GetMenuItemRect(None, hmenu, entry.pos, &mut rc).is_ok() {
+                                    let _ = SetCursorPos((rc.left + rc.right) / 2, (rc.top + rc.bottom) / 2);
+                                    std::thread::sleep(Duration::from_millis(12));
+                                    send_mouse(MOUSEEVENTF_LEFTDOWN);
+                                    std::thread::sleep(Duration::from_millis(16));
+                                    send_mouse(MOUSEEVENTF_LEFTUP);
+                                    let _ = SetCursorPos(orig_pt.x, orig_pt.y);
+                                    executed = true;
+                                } else {
+                                    send_esc();
+                                }
+                                break;
+                            }
                         }
-                        break;
+                    }
+                    MenuBackend::Uia => {
+                        if let Some(pop) = find_new_popup(&before, ov_hwnd) {
+                            let ex = GetWindowLongW(pop, GWL_EXSTYLE);
+                            SetWindowLongW(pop, GWL_EXSTYLE, ex | WS_EX_LAYERED.0 as i32);
+                            let _ = SetLayeredWindowAttributes(pop, COLORREF(0), 1, LWA_ALPHA);
+                            executed = invoke_uia_popup_item(pop, &entry.uia_name, entry.pos);
+                            if !executed {
+                                send_esc();
+                            }
+                            break;
+                        }
                     }
                 }
             }
         }
-        if !executed && owner_hwnd != 0 && cmd_id != 0 {
-            let _ = PostMessageW(
-                Some(HWND(owner_hwnd as *mut _)),
-                WM_COMMAND,
-                WPARAM(cmd_id as usize),
-                LPARAM(0),
-            );
+        if !executed {
+            if let MenuBackend::HMenu { owner_hwnd } = backend {
+                if owner_hwnd != 0 && entry.id != 0 {
+                    let _ = PostMessageW(
+                        Some(HWND(owner_hwnd as *mut _)),
+                        WM_COMMAND,
+                        WPARAM(entry.id as usize),
+                        LPARAM(0),
+                    );
+                }
+            }
         }
         if com {
             CoUninitialize();
