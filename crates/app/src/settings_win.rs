@@ -130,6 +130,7 @@ enum Action {
     Refraction,
     DockOn,
     MenuBarOn,
+    MenuBarTray,
     Clock24,
     BarStyle(u8),
     HotCycle(usize),
@@ -1137,6 +1138,7 @@ impl Win {
                             cur,
                         ),
                         RowDef::Toggle(prefs::tr("24-hour clock"), s.clock_24h, Action::Clock24),
+                        RowDef::Toggle(prefs::tr("Show background apps"), s.menubar_tray, Action::MenuBarTray),
                         RowDef::Seg(
                             prefs::tr("Battery percentage"),
                             vec![(prefs::tr("Inside"), Action::BatteryPct(1)), (prefs::tr("Outside"), Action::BatteryPct(2)), (prefs::tr("Hidden"), Action::BatteryPct(0))],
@@ -2066,6 +2068,12 @@ unsafe extern "system" fn proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> 
                 Some(Action::WinShadow) => prefs::update(|s| s.win_shadow = !s.win_shadow),
                 Some(Action::HoverOpen) => prefs::update(|s| s.notch_hover_open = !s.notch_hover_open),
                 Some(Action::MenuBarOn) => prefs::update(|s| s.menubar = !s.menubar),
+                Some(Action::MenuBarTray) => {
+                    prefs::update(|s| s.menubar_tray = !s.menubar_tray);
+                    if !prefs::get().menubar_tray {
+                        crate::traymenu::close();
+                    }
+                }
                 Some(Action::HotCycle(i)) => prefs::update(|s| s.hot[i] = s.hot[i].next()),
                 Some(Action::StageOn) => prefs::update(|s| s.stage = !s.stage),
                 Some(Action::SwitcherOn) => prefs::update(|s| s.switcher = !s.switcher),

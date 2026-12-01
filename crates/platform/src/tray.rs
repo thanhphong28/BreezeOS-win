@@ -4,8 +4,10 @@ use windows::core::{w, BOOL, HSTRING};
 use windows::Win32::Foundation::{CloseHandle, COLORREF, HWND, LPARAM, POINT, RECT, WPARAM};
 use windows::Win32::Graphics::Dwm::{
     DwmSetWindowAttribute, DWMSBT_TRANSIENTWINDOW, DWMWA_SYSTEMBACKDROP_TYPE,
-    DWMWA_USE_IMMERSIVE_DARK_MODE, DWMWA_WINDOW_CORNER_PREFERENCE, DWMWCP_ROUND,
+    DWMWA_TRANSITIONS_FORCEDISABLED, DWMWA_USE_IMMERSIVE_DARK_MODE,
+    DWMWA_WINDOW_CORNER_PREFERENCE, DWMWCP_ROUND,
 };
+use windows::Win32::Graphics::Gdi::{CreateRectRgn, SetWindowRgn};
 use windows::Win32::System::Com::{
     CoCreateInstance, CoInitializeEx, CoUninitialize, CLSCTX_INPROC_SERVER, COINIT_MULTITHREADED,
 };
@@ -426,12 +428,23 @@ struct HiddenOverflow {
 }
 
 impl HiddenOverflow {
-    /// Opens TopLevelWindowForOverflowXamlIsland at alpha=1 (invisible, receives clicks) and brings it topmost.
+    /// Opens TopLevelWindowForOverflowXamlIsland clipped to 1x1 px + alpha=1 + transitions disabled so zero box flashes on screen.
     unsafe fn open() -> Option<Self> {
         let ov = find_overflow_hwnd()?;
         let orig_ex = GetWindowLongW(ov, GWL_EXSTYLE);
+        let one = BOOL(1);
+        let _ = DwmSetWindowAttribute(
+            ov,
+            DWMWA_TRANSITIONS_FORCEDISABLED,
+            &one as *const _ as *const _,
+            std::mem::size_of::<BOOL>() as u32,
+        );
         SetWindowLongW(ov, GWL_EXSTYLE, orig_ex | WS_EX_LAYERED.0 as i32);
         let _ = SetLayeredWindowAttributes(ov, COLORREF(0), 1, LWA_ALPHA);
+        let rgn = CreateRectRgn(0, 0, 1, 1);
+        if !rgn.0.is_null() {
+            let _ = SetWindowRgn(ov, Some(rgn), false);
+        }
 
         if !IsWindowVisible(ov).as_bool() {
             let prim_area = crate::monitors::list()
@@ -448,15 +461,23 @@ impl HiddenOverflow {
                 if IsWindowVisible(ov).as_bool() {
                     break;
                 }
-                std::thread::sleep(Duration::from_millis(12));
+                std::thread::sleep(Duration::from_millis(8));
             }
         }
         if !IsWindowVisible(ov).as_bool() {
+            let zero = BOOL(0);
+            let _ = SetWindowRgn(ov, None, false);
             let _ = SetLayeredWindowAttributes(ov, COLORREF(0), 255, LWA_ALPHA);
             SetWindowLongW(ov, GWL_EXSTYLE, orig_ex);
+            let _ = DwmSetWindowAttribute(
+                ov,
+                DWMWA_TRANSITIONS_FORCEDISABLED,
+                &zero as *const _ as *const _,
+                std::mem::size_of::<BOOL>() as u32,
+            );
             return None;
         }
-        // Re-apply layered alpha=1 after XAML shows and force TOPMOST + foreground so clicks never pass through
+        // Re-apply layered alpha=1 and TOPMOST + foreground so clicks never pass through
         SetWindowLongW(ov, GWL_EXSTYLE, orig_ex | WS_EX_LAYERED.0 as i32);
         let _ = SetLayeredWindowAttributes(ov, COLORREF(0), 1, LWA_ALPHA);
         let _ = SetWindowPos(ov, Some(HWND_TOPMOST), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE);
@@ -468,9 +489,17 @@ impl HiddenOverflow {
 impl Drop for HiddenOverflow {
     fn drop(&mut self) {
         unsafe {
+            let zero = BOOL(0);
             let _ = ShowWindow(self.hwnd, SW_HIDE);
+            let _ = SetWindowRgn(self.hwnd, None, false);
             let _ = SetLayeredWindowAttributes(self.hwnd, COLORREF(0), 255, LWA_ALPHA);
             SetWindowLongW(self.hwnd, GWL_EXSTYLE, self.orig_ex);
+            let _ = DwmSetWindowAttribute(
+                self.hwnd,
+                DWMWA_TRANSITIONS_FORCEDISABLED,
+                &zero as *const _ as *const _,
+                std::mem::size_of::<BOOL>() as u32,
+            );
         }
     }
 }
@@ -1017,19 +1046,17 @@ unsafe fn read_uia_popup_items(pop_hwnd: HWND) -> Vec<NativeMenuItem> {
     out
 }
 
-/// Waits until the XAML overflow slide-up animation finishes so BoundingRectangle matches actual hit-test position.
+/// Waits until the XAML overflow layout settles so BoundingRectangle matches actual hit-test position.
 unsafe fn wait_stable_icon_rect(ov: HWND, el: &IUIAutomationElement) -> Option<RECT> {
     if let Ok(pat) = el.GetCurrentPattern(UIA_ScrollItemPatternId) {
         if let Ok(sc) = pat.cast::<IUIAutomationScrollItemPattern>() {
             let _ = sc.ScrollIntoView();
         }
     }
-    // Windows 11 overflow XAML island animates upward ~40px over ~120ms; wait for two identical rects.
     let mut prev_ov = RECT::default();
     let mut prev_el = RECT::default();
-    let mut stable = 0u32;
-    for _ in 0..14 {
-        std::thread::sleep(Duration::from_millis(20));
+    for _ in 0..16 {
+        std::thread::sleep(Duration::from_millis(10));
         let mut cur_ov = RECT::default();
         let _ = GetWindowRect(ov, &mut cur_ov);
         let Ok(cur_el) = el.CurrentBoundingRectangle() else {
@@ -1042,12 +1069,7 @@ unsafe fn wait_stable_icon_rect(ov: HWND, el: &IUIAutomationElement) -> Option<R
             && cur_el.left == prev_el.left
             && cur_el.top == prev_el.top
         {
-            stable += 1;
-            if stable >= 2 {
-                return Some(cur_el);
-            }
-        } else {
-            stable = 0;
+            return Some(cur_el);
         }
         prev_ov = cur_ov;
         prev_el = cur_el;
@@ -1055,7 +1077,7 @@ unsafe fn wait_stable_icon_rect(ov: HWND, el: &IUIAutomationElement) -> Option<R
     el.CurrentBoundingRectangle().ok().filter(|r| (r.right - r.left) > 4 && (r.bottom - r.top) > 4)
 }
 
-/// Triggers a right-click on the exact NotifyItemIcon without moving ov.hwnd, then immediately restores cursor.
+/// Triggers a right-click on the exact NotifyItemIcon with ov clipped to a single 1x1 hit pixel, then restores cursor.
 unsafe fn trigger_hidden_right_click(uia_name: &str, uia_index: Option<usize>) -> bool {
     let Some(ov) = HiddenOverflow::open() else {
         return false;
@@ -1066,16 +1088,26 @@ unsafe fn trigger_hidden_right_click(uia_name: &str, uia_index: Option<usize>) -
     let Some(el_r) = wait_stable_icon_rect(ov.hwnd, &el) else {
         return false;
     };
+    let mut ov_r = RECT::default();
+    let _ = GetWindowRect(ov.hwnd, &mut ov_r);
     let mut orig_pt = POINT::default();
     let _ = GetCursorPos(&mut orig_pt);
     let cx = (el_r.left + el_r.right) / 2;
     let cy = (el_r.top + el_r.bottom) / 2;
 
+    // Clip ov to a 2x2 pixel right at the target icon center so zero Acrylic box/shadow ever shows
+    let lx = (cx - ov_r.left).max(0);
+    let ly = (cy - ov_r.top).max(0);
+    let hit_rgn = CreateRectRgn(lx, ly, lx + 2, ly + 2);
+    if !hit_rgn.0.is_null() {
+        let _ = SetWindowRgn(ov.hwnd, Some(hit_rgn), false);
+    }
+
     let _ = SetWindowPos(ov.hwnd, Some(HWND_TOPMOST), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE);
     let _ = SetCursorPos(cx, cy);
-    std::thread::sleep(Duration::from_millis(16));
+    std::thread::sleep(Duration::from_millis(8));
     send_mouse(MOUSEEVENTF_RIGHTDOWN);
-    std::thread::sleep(Duration::from_millis(22));
+    std::thread::sleep(Duration::from_millis(12));
     send_mouse(MOUSEEVENTF_RIGHTUP);
     let _ = SetCursorPos(orig_pt.x, orig_pt.y);
     true
@@ -1099,8 +1131,8 @@ pub fn capture_context_menu(item: &TrayItem, sx: i32, sy: i32, dark: bool) -> Co
         }
 
         let mut result = ContextMenuResult::Fallback;
-        for _ in 0..24 {
-            std::thread::sleep(Duration::from_millis(14));
+        for _ in 0..30 {
+            std::thread::sleep(Duration::from_millis(8));
             if let Ok(m) = FindWindowW(w!("#32768"), None) {
                 if !m.0.is_null() && IsWindowVisible(m).as_bool() {
                     let (items, owner_hwnd) = read_hmenu_items(m);

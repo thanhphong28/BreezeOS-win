@@ -573,6 +573,7 @@ const VI: &[(&str, &str)] = &[
     ("Backdrop dim", "Độ tối nền mờ"),
     ("Preview Breeze Apps", "Xem thử Breeze Apps"),
     ("Background apps", "Ứng dụng chạy ngầm"),
+    ("Show background apps", "Hiện khay ứng dụng chạy ngầm"),
     ("Open app", "Mở ứng dụng"),
     ("Open file location", "Mở thư mục chứa tệp"),
     ("Quit app", "Thoát ứng dụng"),

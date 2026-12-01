@@ -811,7 +811,9 @@ impl Bar {
             let extra = if mode == 2 { self.small_w(&format!("{pct}%"), 12.0, BAR_W) + 5.0 * d } else { 0.0 };
             right.push(LItem { id: BATT, width: 40.0 * d + extra + bolt_w });
         }
-        right.push(LItem { id: TRAY, width: 26.0 * d });
+        if prefs::get().menubar_tray {
+            right.push(LItem { id: TRAY, width: 26.0 * d });
+        }
         let gap = services::notch_on(self.area).map(|(l, r, _)| Gap { left: l as f32, right: r as f32 });
         let (l, r) = lay::layout(self.screen.0 as f32, 6.0 * d, &left, &right, gap);
         self.left = l;
