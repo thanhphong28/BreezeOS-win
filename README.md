@@ -55,6 +55,7 @@ Toàn bộ chương trình là một tệp thực thi thuần bản địa duy n
 
 ### 🌟 Điểm nổi bật trên phiên bản 1.2.4
 
+- **Sửa lỗi nhấn vào trang xem trước trên Breeze Dock**: Di chuột vào ứng dụng đang mở nhiều cửa sổ trên Breeze Dock rồi nhấn vào đúng trang xem trước nào sẽ mở đúng trang đó như Windows gốc (khắc phục xung đột mã tin nhắn nội bộ).
 - **Chỉ giữ Tiếng Anh & Tiếng Việt + chuẩn hóa `BreezeSearch`**: Xóa toàn bộ chuỗi ngôn ngữ Indonesia khỏi mã nguồn, dùng khóa Tiếng Anh gốc kèm bảng dịch Tiếng Việt đầy đủ và chuẩn hóa tên gọi **`BreezeSearch`**.
 - **Mở bảng thông báo Windows chuẩn màn hình phụ qua UIA**: Kích hoạt trực tiếp nút đồng hồ `SystemTray.OmniButton` trên thanh tác vụ tương ứng của từng màn hình để Windows tự mở Trung tâm thông báo ngay trên màn hình vừa nhấn.
 - **Khay ứng dụng chạy ngầm hỗ trợ menu chuột phải gốc của từng ứng dụng**: Mở trực tiếp khay tràn hệ thống của Windows ngay bên dưới nút `^` trên **Breeze Bar**, giữ nguyên biểu tượng trạng thái động và menu chuột phải riêng của từng ứng dụng (`0 MB` RAM tăng thêm).
