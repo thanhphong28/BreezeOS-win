@@ -182,6 +182,34 @@ pub fn spawn_worker(px: i32, notify: impl Fn() + Send + 'static) -> Worker {
     spawn_worker_with(px, false, notify)
 }
 
+pub fn spawn_workers(px: i32, count: usize, notify: impl Fn() + Send + Sync + 'static) -> Worker {
+    let (req_tx, req_rx) = channel::<String>();
+    let (res_tx, res_rx) = channel();
+    let shared_rx = std::sync::Arc::new(std::sync::Mutex::new(req_rx));
+    let notify = std::sync::Arc::new(notify);
+    for _ in 0..count.clamp(1, 4) {
+        let rx = shared_rx.clone();
+        let tx = res_tx.clone();
+        let nf = notify.clone();
+        std::thread::spawn(move || {
+            let com = unsafe { CoInitializeEx(None, COINIT_MULTITHREADED).is_ok() };
+            loop {
+                let next = { rx.lock().unwrap_or_else(|e| e.into_inner()).recv() };
+                let Ok(path) = next else { break };
+                let bmp = load(&path, px);
+                if tx.send((path, bmp)).is_err() {
+                    break;
+                }
+                nf();
+            }
+            if com {
+                unsafe { CoUninitialize() };
+            }
+        });
+    }
+    Worker { requests: req_tx, results: res_rx }
+}
+
 pub fn spawn_thumb_worker(px: i32, notify: impl Fn() + Send + 'static) -> Worker {
     spawn_worker_with(px, true, notify)
 }

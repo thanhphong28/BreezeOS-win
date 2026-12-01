@@ -12,7 +12,7 @@
 <p align="center">
   <a href="https://github.com/thanhphong28/BreezeOS-win/releases"><img alt="Lượt tải" src="https://img.shields.io/github/downloads/thanhphong28/BreezeOS-win/total?label=l%C6%B0%E1%BB%A3t%20t%E1%BA%A3i&color=brightgreen"></a>
   <img alt="Windows 11" src="https://img.shields.io/badge/Windows-11-0078D4?logo=windows11&logoColor=white">
-  <img alt="Phiên bản" src="https://img.shields.io/badge/phi%C3%AAn%20b%E1%BA%A3n-1.2.0-0a84ff">
+  <img alt="Phiên bản" src="https://img.shields.io/badge/phi%C3%AAn%20b%E1%BA%A3n-1.2.1-0a84ff">
   <img alt="Rust" src="https://img.shields.io/badge/Vi%E1%BA%BFt%20b%E1%BA%B1ng-Rust-orange?logo=rust">
   <img alt="Ngôn ngữ" src="https://img.shields.io/badge/Ng%C3%B4n%20ng%E1%BB%AF-Ti%E1%BA%BFng%20Vi%E1%BB%87t%20%C2%B7%20English-purple">
   <img alt="Quyền riêng tư" src="https://img.shields.io/badge/thu%20th%E1%BA%ADp%20d%E1%BB%AF%20li%E1%BB%87u-kh%C3%B4ng-success">
@@ -53,10 +53,10 @@ Toàn bộ chương trình là một tệp thực thi thuần bản địa duy n
   <img src="assets/screenshots/desktop.png" alt="Màn hình BreezeOS với Breeze Bar, Upper Bar, Breeze Notch và Tiện ích màn hình" width="900">
 </p>
 
-### 🌟 Điểm nổi bật trên phiên bản 1.2.0
+### 🌟 Điểm nổi bật trên phiên bản 1.2.1
 
-- **Breeze Apps thế hệ mới — Chế độ Toàn màn hình chuẩn macOS Launchpad & Khung nổi tùy chọn**:
-  - Bổ sung giao diện **Toàn màn hình** cho **Breeze Apps**: nền kính mờ phủ trọn màn hình với **Breeze Bar** nổi trong trẻo ở đáy, viên nang *Tìm kiếm ứng dụng* ở đỉnh, lưới toàn bộ ứng dụng phân trang nhiều trang kèm hàng chấm chỉ báo, vuốt 2 ngón Touchpad / lăn chuột chuyển trang và hiệu ứng thu phóng mượt mà kiểu macOS (`~0 MB RAM` khi đóng).
+- **Breeze Apps thế hệ mới — Chế độ Toàn màn hình chuẩn mượt macOS Launchpad & Khung nổi tùy chọn**:
+  - Khung kính mờ phủ tràn viền 100% không đường viền trắng, giữ **Breeze Bar** nổi trong trẻo ở đáy, viên nang *Tìm kiếm ứng dụng* ở đỉnh, bộ dựng hình GPU giữ nguyên khung cảnh kèm chuyển trang lò xo `SpringScalarAnimation` 120Hz, kéo thả chuột 1:1 có độ đàn hồi biên, vuốt ngang 2 ngón Touchpad / lăn chuột siêu mượt và giải phóng sạch `~0 MB RAM` ngay khi đóng.
   - Thêm mục **Breeze Apps** riêng trong *Cài đặt* để tự do chuyển đổi giữa **Toàn màn hình** và **Khung nổi gọn**, đồng thời tinh chỉnh tốc độ hiệu ứng, kích thước biểu tượng và độ tối nền mờ.
 
 - **Hoàn thiện Breeze Start chuẩn mượt macOS & Tab cài đặt riêng biệt**:

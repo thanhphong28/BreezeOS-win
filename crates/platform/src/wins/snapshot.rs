@@ -11,11 +11,23 @@ use windows::Win32::UI::WindowsAndMessaging::{GetWindowRect, IsIconic, IsWindowV
 
 const DWMWA_TRANSITIONS_FORCEDISABLED: i32 = 3;
 const DWMWA_EXTENDED_FRAME_BOUNDS: i32 = 9;
+const DWMWA_WINDOW_CORNER_PREFERENCE: i32 = 33;
+const DWMWA_BORDER_COLOR: i32 = 34;
 
 pub fn set_transitions_disabled(hwnd: isize, disabled: bool) -> bool {
     let v: i32 = disabled as i32;
     unsafe {
         DwmSetWindowAttribute(HWND(hwnd as *mut _), DWMWINDOWATTRIBUTE(DWMWA_TRANSITIONS_FORCEDISABLED), &v as *const _ as *const _, 4).is_ok()
+    }
+}
+
+pub fn borderless_fullscreen(hwnd: isize) {
+    let h = HWND(hwnd as *mut _);
+    let corner_square: u32 = 1; // DWMWCP_DONOTROUND
+    let border_none: u32 = 0xFFFFFFFE; // DWMWA_COLOR_NONE
+    unsafe {
+        let _ = DwmSetWindowAttribute(h, DWMWINDOWATTRIBUTE(DWMWA_WINDOW_CORNER_PREFERENCE), &corner_square as *const _ as *const _, 4);
+        let _ = DwmSetWindowAttribute(h, DWMWINDOWATTRIBUTE(DWMWA_BORDER_COLOR), &border_none as *const _ as *const _, 4);
     }
 }
 

@@ -107,6 +107,30 @@ pub fn page_slice(total_items: usize, page: usize, per_page: usize) -> std::ops:
     start..end
 }
 
+pub fn rubber_band_x(raw_x: f32, min_x: f32, max_x: f32) -> f32 {
+    if raw_x > max_x {
+        max_x + (raw_x - max_x) * 0.28
+    } else if raw_x < min_x {
+        min_x + (raw_x - min_x) * 0.28
+    } else {
+        raw_x
+    }
+}
+
+pub fn resolve_drag_page(cur_page: usize, pages: usize, dx: f32, vx: f32, width: f32, dpi: f32) -> usize {
+    if pages <= 1 {
+        return 0;
+    }
+    let last = pages - 1;
+    if dx < -width * 0.14 || (dx < -18.0 * dpi && vx < -300.0 * dpi) {
+        (cur_page + 1).min(last)
+    } else if dx > width * 0.14 || (dx > 18.0 * dpi && vx > 300.0 * dpi) {
+        cur_page.saturating_sub(1)
+    } else {
+        cur_page.min(last)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -132,5 +156,16 @@ mod tests {
         assert_eq!(page_count(ordered.len(), 40), 2);
         assert_eq!(page_slice(ordered.len(), 0, 40), 0..40);
         assert_eq!(page_slice(ordered.len(), 1, 40), 40..45);
+    }
+
+    #[test]
+    fn rubber_band_and_drag_flick_paging_match_macos_feel() {
+        assert!((rubber_band_x(100.0, -1920.0, 0.0) - 28.0).abs() < 0.01);
+        assert!((rubber_band_x(-2020.0, -1920.0, 0.0) - (-1948.0)).abs() < 0.01);
+        assert_eq!(resolve_drag_page(0, 4, -320.0, 0.0, 1920.0, 1.0), 1);
+        assert_eq!(resolve_drag_page(0, 4, -40.0, -520.0, 1920.0, 1.0), 1);
+        assert_eq!(resolve_drag_page(0, 4, 400.0, 600.0, 1920.0, 1.0), 0);
+        assert_eq!(resolve_drag_page(2, 4, 40.0, 480.0, 1920.0, 1.0), 1);
+        assert_eq!(resolve_drag_page(2, 4, -40.0, 0.0, 1920.0, 1.0), 2);
     }
 }
