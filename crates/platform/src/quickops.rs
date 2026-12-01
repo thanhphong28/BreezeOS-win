@@ -186,7 +186,7 @@ mod tests {
         let out = run(Op::Half, std::slice::from_ref(&s), "Small", "Archive").unwrap();
         let b = crate::wic::decode_file_fit(&out[0].to_string_lossy(), 64).unwrap();
         assert_eq!(b.w, 64);
-        assert!(out[0].to_string_lossy().ends_with("asal (kecil).png"));
+        assert!(out[0].to_string_lossy().ends_with("asal (Small).png"));
         let jpg = run(Op::Jpg, std::slice::from_ref(&s), "Small", "Archive").unwrap();
         assert!(jpg[0].exists() && jpg[0].extension().unwrap() == "jpg");
         let _ = std::fs::remove_dir_all(&d);
@@ -201,7 +201,7 @@ mod tests {
         std::fs::write(&b, "dunia").unwrap();
         let list = vec![a.to_string_lossy().to_string(), b.to_string_lossy().to_string()];
         let out = run(Op::Zip, &list, "Small", "Archive").unwrap();
-        assert!(out[0].ends_with("Arsip.zip"));
+        assert!(out[0].ends_with("Archive.zip"));
         assert!(std::fs::metadata(&out[0]).unwrap().len() > 0);
         assert!(run(Op::Half, &list, "Small", "Archive").is_err());
         let _ = std::fs::remove_dir_all(&d);
