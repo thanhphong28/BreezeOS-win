@@ -1,27 +1,80 @@
 use std::collections::{HashMap, HashSet};
+use std::time::Duration;
 use windows::core::{w, BOOL, HSTRING};
-use windows::Win32::Foundation::{CloseHandle, HWND, LPARAM, RECT, WPARAM};
+use windows::Win32::Foundation::{CloseHandle, COLORREF, HWND, LPARAM, POINT, RECT, WPARAM};
+use windows::Win32::Graphics::Dwm::{
+    DwmSetWindowAttribute, DWMSBT_TRANSIENTWINDOW, DWMWA_SYSTEMBACKDROP_TYPE,
+    DWMWA_USE_IMMERSIVE_DARK_MODE, DWMWA_WINDOW_CORNER_PREFERENCE, DWMWCP_ROUND,
+};
+use windows::Win32::System::Com::{
+    CoCreateInstance, CoInitializeEx, CoUninitialize, CLSCTX_INPROC_SERVER, COINIT_MULTITHREADED,
+};
 use windows::Win32::System::Diagnostics::ToolHelp::{
     CreateToolhelp32Snapshot, Process32FirstW, Process32NextW, PROCESSENTRY32W, TH32CS_SNAPPROCESS,
 };
 use windows::Win32::System::Registry::{
-    RegCloseKey, RegEnumKeyExW, RegGetValueW, RegOpenKeyExW, HKEY, HKEY_CURRENT_USER, KEY_READ, RRF_RT_REG_SZ,
+    RegCloseKey, RegEnumKeyExW, RegGetValueW, RegOpenKeyExW, HKEY, HKEY_CURRENT_USER, KEY_READ,
+    RRF_RT_REG_SZ,
 };
 use windows::Win32::System::Threading::{
     OpenProcess, QueryFullProcessImageNameW, TerminateProcess, PROCESS_NAME_WIN32,
     PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_TERMINATE,
 };
+use windows::Win32::UI::Accessibility::{
+    CUIAutomation, IUIAutomation, IUIAutomationInvokePattern, TreeScope_Descendants,
+    UIA_InvokePatternId,
+};
+use windows::Win32::UI::Input::KeyboardAndMouse::{
+    SendInput, INPUT, INPUT_0, INPUT_KEYBOARD, INPUT_MOUSE, KEYBDINPUT, KEYEVENTF_KEYUP,
+    MOUSEEVENTF_LEFTDOWN, MOUSEEVENTF_LEFTUP, MOUSEEVENTF_RIGHTDOWN, MOUSEEVENTF_RIGHTUP,
+    MOUSEINPUT, VK_ESCAPE,
+};
 use windows::Win32::UI::Shell::ShellExecuteW;
 use windows::Win32::UI::WindowsAndMessaging::{
-    EnumWindows, GetWindowRect, GetWindowThreadProcessId, IsIconic, IsWindowVisible, PostMessageW,
-    SetForegroundWindow, ShowWindow, SW_RESTORE, SW_SHOW, SW_SHOWNORMAL, WM_CLOSE,
+    EnumWindows, FindWindowExW, FindWindowW, GetClassNameW, GetCursorPos, GetGUIThreadInfo,
+    GetMenuItemCount, GetMenuItemInfoW, GetMenuItemRect, GetMenuStringW, GetWindow,
+    GetWindowLongW, GetWindowRect, GetWindowThreadProcessId, IsIconic, IsWindowVisible,
+    PostMessageW, SendMessageW, SetCursorPos, SetForegroundWindow, SetLayeredWindowAttributes,
+    SetWindowLongW, SetWindowPos, ShowWindow, GUITHREADINFO, GWL_EXSTYLE, GW_OWNER, HMENU,
+    HWND_TOPMOST, LWA_ALPHA, MENUITEMINFOW, MFS_CHECKED, MFS_DISABLED, MFS_GRAYED, MFT_OWNERDRAW,
+    MFT_SEPARATOR, MF_BYPOSITION, MIIM_FTYPE, MIIM_ID, MIIM_STATE, MIIM_SUBMENU, SWP_NOACTIVATE,
+    SWP_NOSIZE, SW_HIDE, SW_RESTORE, SW_SHOW, SW_SHOWNORMAL, WM_CLOSE, WM_COMMAND, WS_EX_LAYERED,
 };
+use windows_core::Interface;
+
+const MN_GETHMENU: u32 = 0x01E1;
 
 #[derive(Clone, Debug)]
 pub struct TrayItem {
     pub name: String,
     pub exe: String,
     pub pid: u32,
+    pub uia_index: Option<usize>,
+    pub uia_name: String,
+}
+
+#[derive(Clone, Debug)]
+pub struct NativeMenuItem {
+    pub id: u32,
+    pub pos: u32,
+    pub label: String,
+    pub accel: String,
+    pub enabled: bool,
+    pub checked: bool,
+    pub separator: bool,
+}
+
+#[derive(Clone, Debug)]
+pub enum ContextMenuResult {
+    /// Captured readable Win32 popup menu items to render in BreezeOS's Liquid Glass menu.
+    Captured {
+        items: Vec<NativeMenuItem>,
+        owner_hwnd: isize,
+    },
+    /// App opened an owner-drawn or custom popup menu at (sx, sy); styled with DWM dark+rounded+acrylic.
+    NativeShown,
+    /// No native menu detected; show BreezeOS fallback menu.
+    Fallback,
 }
 
 #[derive(Clone)]
@@ -30,6 +83,14 @@ struct ProcInfo {
     exe: String,
     exe_low: String,
     file_low: String,
+    stem_low: String,
+}
+
+#[derive(Clone)]
+struct RegEntry {
+    name: String,
+    exe: String,
+    pid: u32,
 }
 
 fn running_processes() -> Vec<ProcInfo> {
@@ -49,13 +110,20 @@ fn running_processes() -> Vec<ProcInfo> {
                     if let Ok(proc_h) = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid) {
                         let mut buf = [0u16; 520];
                         let mut len = buf.len() as u32;
-                        if QueryFullProcessImageNameW(proc_h, PROCESS_NAME_WIN32, windows::core::PWSTR(buf.as_mut_ptr()), &mut len).is_ok()
+                        if QueryFullProcessImageNameW(
+                            proc_h,
+                            PROCESS_NAME_WIN32,
+                            windows::core::PWSTR(buf.as_mut_ptr()),
+                            &mut len,
+                        )
+                        .is_ok()
                             && len > 0
                         {
                             let exe = String::from_utf16_lossy(&buf[..len as usize]);
                             let exe_low = exe.to_lowercase();
                             let file_low = exe_low.rsplit(['\\', '/']).next().unwrap_or("").to_string();
-                            out.push(ProcInfo { pid, exe, exe_low, file_low });
+                            let stem_low = file_low.strip_suffix(".exe").unwrap_or(&file_low).to_string();
+                            out.push(ProcInfo { pid, exe, exe_low, file_low, stem_low });
                         }
                         let _ = CloseHandle(proc_h);
                     }
@@ -79,7 +147,15 @@ fn reg_sz(key: HKEY, name: &str) -> Option<String> {
     }
     let mut buf = vec![0u16; (bytes as usize + 1) / 2];
     let r2 = unsafe {
-        RegGetValueW(key, None, &wname, RRF_RT_REG_SZ, None, Some(buf.as_mut_ptr() as *mut _), Some(&mut bytes))
+        RegGetValueW(
+            key,
+            None,
+            &wname,
+            RRF_RT_REG_SZ,
+            None,
+            Some(buf.as_mut_ptr() as *mut _),
+            Some(&mut bytes),
+        )
     };
     if r2.is_err() {
         return None;
@@ -133,18 +209,32 @@ pub fn friendly_tray_name(tooltip: Option<&str>, exe_path: &str) -> String {
         .to_string()
 }
 
-pub fn list() -> Vec<TrayItem> {
-    let procs = running_processes();
+pub fn strip_menu_accel(s: &str) -> String {
+    let mut out = String::with_capacity(s.len());
+    let mut it = s.chars().peekable();
+    while let Some(c) = it.next() {
+        if c == '&' {
+            if it.peek() == Some(&'&') {
+                out.push('&');
+                it.next();
+            }
+        } else {
+            out.push(c);
+        }
+    }
+    out.trim().to_string()
+}
+
+fn registry_entries(procs: &[ProcInfo]) -> Vec<RegEntry> {
     let mut by_exe: HashMap<String, &ProcInfo> = HashMap::new();
     let mut by_file: HashMap<String, &ProcInfo> = HashMap::new();
-    for p in &procs {
+    for p in procs {
         by_exe.entry(p.exe_low.clone()).or_insert(p);
         by_file.entry(p.file_low.clone()).or_insert(p);
     }
 
-    let mut items: Vec<TrayItem> = Vec::new();
-    let mut seen_exe: HashSet<String> = HashSet::new();
-
+    let mut out = Vec::new();
+    let mut seen_exe = HashSet::new();
     unsafe {
         let mut root = HKEY::default();
         if RegOpenKeyExW(
@@ -160,7 +250,16 @@ pub fn list() -> Vec<TrayItem> {
             loop {
                 let mut name_buf = [0u16; 128];
                 let mut name_len = name_buf.len() as u32;
-                let r = RegEnumKeyExW(root, idx, Some(windows::core::PWSTR(name_buf.as_mut_ptr())), &mut name_len, None, None, None, None);
+                let r = RegEnumKeyExW(
+                    root,
+                    idx,
+                    Some(windows::core::PWSTR(name_buf.as_mut_ptr())),
+                    &mut name_len,
+                    None,
+                    None,
+                    None,
+                    None,
+                );
                 idx += 1;
                 if r.is_err() {
                     break;
@@ -178,7 +277,7 @@ pub fn list() -> Vec<TrayItem> {
                             {
                                 let tip = reg_sz(sub_key, "InitialTooltip");
                                 let name = friendly_tray_name(tip.as_deref(), &proc_info.exe);
-                                items.push(TrayItem {
+                                out.push(RegEntry {
                                     name,
                                     exe: proc_info.exe.clone(),
                                     pid: proc_info.pid,
@@ -192,12 +291,268 @@ pub fn list() -> Vec<TrayItem> {
             let _ = RegCloseKey(root);
         }
     }
+    out
+}
 
+fn match_proc_for_name<'a>(
+    uia_name: &str,
+    reg: &'a [RegEntry],
+    procs: &'a [ProcInfo],
+) -> Option<(String, u32)> {
+    let low = uia_name.trim().to_lowercase();
+    if low.is_empty() {
+        return None;
+    }
+    // 1. Exact or prefix match against NotifyIconSettings tooltips
+    for r in reg {
+        let rn = r.name.trim().to_lowercase();
+        if !rn.is_empty() && (low == rn || low.starts_with(&rn) || rn.starts_with(&low)) {
+            return Some((r.exe.clone(), r.pid));
+        }
+    }
+    // 2. Well-known Windows tray app aliases
+    let aliases: [(&str, &str); 9] = [
+        ("windows security", "securityhealthsystray.exe"),
+        ("microsoft edge", "msedge.exe"),
+        ("microsoft teams", "ms-teams.exe"),
+        ("chrome", "chrome.exe"),
+        ("copilot", "copilot.exe"),
+        ("tailscale", "tailscale-ipn.exe"),
+        ("pageant", "pageant.exe"),
+        ("forticlient", "fortitray.exe"),
+        ("breezeos", "breezeos.exe"),
+    ];
+    for (needle, exe_file) in aliases {
+        if low.contains(needle) {
+            if let Some(p) = procs.iter().find(|p| p.file_low == exe_file) {
+                return Some((p.exe.clone(), p.pid));
+            }
+        }
+    }
+    // 3. Match first word or substring against running process exe stems (>= 3 chars)
+    let first_tok = low
+        .split(|c: char| !c.is_alphanumeric())
+        .find(|s| s.len() >= 3)
+        .unwrap_or("");
+    if !first_tok.is_empty() {
+        if let Some(p) = procs
+            .iter()
+            .find(|p| p.stem_low == first_tok || p.stem_low.contains(first_tok))
+        {
+            return Some((p.exe.clone(), p.pid));
+        }
+    }
+    for p in procs {
+        if p.stem_low.len() >= 4 && low.contains(&p.stem_low) {
+            return Some((p.exe.clone(), p.pid));
+        }
+    }
+    None
+}
+
+fn find_overflow_hwnd() -> Option<HWND> {
+    unsafe {
+        FindWindowW(w!("TopLevelWindowForOverflowXamlIsland"), None)
+            .ok()
+            .filter(|h| !h.0.is_null())
+            .or_else(|| {
+                FindWindowW(w!("NotifyIconOverflowWindow"), None)
+                    .ok()
+                    .filter(|h| !h.0.is_null())
+            })
+    }
+}
+
+pub fn close_native_overflow() {
+    if let Some(ov) = find_overflow_hwnd() {
+        unsafe {
+            if IsWindowVisible(ov).as_bool() {
+                let _ = ShowWindow(ov, SW_HIDE);
+            }
+        }
+    }
+}
+
+fn invoke_chevron(tray_hwnd: HWND) -> bool {
+    unsafe {
+        let bridge = FindWindowExW(
+            Some(tray_hwnd),
+            None,
+            w!("Windows.UI.Composition.DesktopWindowContentBridge"),
+            None,
+        )
+        .unwrap_or(tray_hwnd);
+        let Ok(uia) = CoCreateInstance::<_, IUIAutomation>(&CUIAutomation, None, CLSCTX_INPROC_SERVER)
+        else {
+            return false;
+        };
+        let Ok(root) = uia.ElementFromHandle(bridge) else {
+            return false;
+        };
+        let Ok(cond) = uia.CreateTrueCondition() else {
+            return false;
+        };
+        let Ok(arr) = root.FindAll(TreeScope_Descendants, &cond) else {
+            return false;
+        };
+        let n = arr.Length().unwrap_or(0);
+        for i in 0..n {
+            if let Ok(el) = arr.GetElement(i) {
+                let aid = el.CurrentAutomationId().map(|b| b.to_string()).unwrap_or_default();
+                let cls = el.CurrentClassName().map(|b| b.to_string()).unwrap_or_default();
+                if aid == "SystemTrayIcon" && cls == "SystemTray.NormalButton" {
+                    if let Ok(pat) = el.GetCurrentPattern(UIA_InvokePatternId) {
+                        if let Ok(inv) = pat.cast::<IUIAutomationInvokePattern>() {
+                            return inv.Invoke().is_ok();
+                        }
+                    }
+                }
+            }
+        }
+        false
+    }
+}
+
+struct HiddenOverflow {
+    hwnd: HWND,
+    orig_ex: i32,
+}
+
+impl HiddenOverflow {
+    /// Opens TopLevelWindowForOverflowXamlIsland at alpha=1 (invisible to eye, still receives clicks).
+    unsafe fn open() -> Option<Self> {
+        let ov = find_overflow_hwnd()?;
+        let orig_ex = GetWindowLongW(ov, GWL_EXSTYLE);
+        SetWindowLongW(ov, GWL_EXSTYLE, orig_ex | WS_EX_LAYERED.0 as i32);
+        let _ = SetLayeredWindowAttributes(ov, COLORREF(0), 1, LWA_ALPHA);
+
+        if !IsWindowVisible(ov).as_bool() {
+            let prim_area = crate::monitors::list()
+                .into_iter()
+                .find(|m| m.primary)
+                .map(|m| m.area)
+                .unwrap_or(nacre_core::display::Area { x: 0, y: 0, w: 1920, h: 1080 });
+            let invoked =
+                crate::shell::taskbar::with_tray_ready_on_area(prim_area, invoke_chevron).unwrap_or(false);
+            if !invoked {
+                let _ = ShowWindow(ov, SW_SHOW);
+            }
+            for _ in 0..35 {
+                if IsWindowVisible(ov).as_bool() {
+                    break;
+                }
+                std::thread::sleep(Duration::from_millis(12));
+            }
+            std::thread::sleep(Duration::from_millis(35));
+        }
+        Some(Self { hwnd: ov, orig_ex })
+    }
+}
+
+impl Drop for HiddenOverflow {
+    fn drop(&mut self) {
+        unsafe {
+            let _ = ShowWindow(self.hwnd, SW_HIDE);
+            let _ = SetLayeredWindowAttributes(self.hwnd, COLORREF(0), 255, LWA_ALPHA);
+            SetWindowLongW(self.hwnd, GWL_EXSTYLE, self.orig_ex);
+        }
+    }
+}
+
+fn query_overflow_uia_names(ov: HWND) -> Vec<String> {
+    unsafe {
+        let bridge = FindWindowExW(
+            Some(ov),
+            None,
+            w!("Windows.UI.Composition.DesktopWindowContentBridge"),
+            None,
+        )
+        .unwrap_or(ov);
+        let Ok(uia) = CoCreateInstance::<_, IUIAutomation>(&CUIAutomation, None, CLSCTX_INPROC_SERVER)
+        else {
+            return Vec::new();
+        };
+        let Ok(root) = uia.ElementFromHandle(bridge) else {
+            return Vec::new();
+        };
+        let Ok(cond) = uia.CreateTrueCondition() else {
+            return Vec::new();
+        };
+        let Ok(arr) = root.FindAll(TreeScope_Descendants, &cond) else {
+            return Vec::new();
+        };
+        let mut out = Vec::new();
+        let n = arr.Length().unwrap_or(0);
+        for i in 0..n {
+            if let Ok(el) = arr.GetElement(i) {
+                let aid = el.CurrentAutomationId().map(|b| b.to_string()).unwrap_or_default();
+                if aid == "NotifyItemIcon" {
+                    let name = el.CurrentName().map(|b| b.to_string()).unwrap_or_default();
+                    out.push(name);
+                }
+            }
+        }
+        out
+    }
+}
+
+pub fn list() -> Vec<TrayItem> {
+    let procs = running_processes();
+    let reg = registry_entries(&procs);
+
+    let uia_names = if let Some(ov) = find_overflow_hwnd() {
+        let names = query_overflow_uia_names(ov);
+        if !names.is_empty() {
+            names
+        } else {
+            // First query after shell restart may need one invisible open to hydrate XAML tree
+            let _guard = unsafe { HiddenOverflow::open() };
+            query_overflow_uia_names(ov)
+        }
+    } else {
+        Vec::new()
+    };
+
+    if !uia_names.is_empty() {
+        let mut items = Vec::new();
+        for (idx, raw_name) in uia_names.into_iter().enumerate() {
+            let trimmed = raw_name.trim().to_string();
+            if trimmed.is_empty() {
+                continue;
+            }
+            let (exe, pid) = match_proc_for_name(&trimmed, &reg, &procs).unwrap_or_default();
+            let display = friendly_tray_name(Some(&trimmed), &exe);
+            items.push(TrayItem {
+                name: display,
+                exe,
+                pid,
+                uia_index: Some(idx),
+                uia_name: raw_name,
+            });
+        }
+        if !items.is_empty() {
+            return items;
+        }
+    }
+
+    let mut items: Vec<TrayItem> = reg
+        .into_iter()
+        .map(|r| TrayItem {
+            name: r.name,
+            exe: r.exe,
+            pid: r.pid,
+            uia_index: None,
+            uia_name: String::new(),
+        })
+        .collect();
     items.sort_by_key(|a| a.name.to_lowercase());
     items
 }
 
 fn find_main_window_of_pid(pid: u32) -> Option<isize> {
+    if pid == 0 {
+        return None;
+    }
     struct Ctx {
         pid: u32,
         best_visible: Option<isize>,
@@ -226,7 +581,73 @@ fn find_main_window_of_pid(pid: u32) -> Option<isize> {
     ctx.best_visible.or(ctx.best_any)
 }
 
+unsafe fn find_uia_notify_element(
+    ov: HWND,
+    uia_name: &str,
+    uia_index: Option<usize>,
+) -> Option<windows::Win32::UI::Accessibility::IUIAutomationElement> {
+    let bridge = FindWindowExW(
+        Some(ov),
+        None,
+        w!("Windows.UI.Composition.DesktopWindowContentBridge"),
+        None,
+    )
+    .unwrap_or(ov);
+    let uia = CoCreateInstance::<_, IUIAutomation>(&CUIAutomation, None, CLSCTX_INPROC_SERVER).ok()?;
+    let root = uia.ElementFromHandle(bridge).ok()?;
+    let cond = uia.CreateTrueCondition().ok()?;
+    let arr = root.FindAll(TreeScope_Descendants, &cond).ok()?;
+    let n = arr.Length().unwrap_or(0);
+    let mut by_index = None;
+    let mut seen = 0usize;
+    for i in 0..n {
+        if let Ok(el) = arr.GetElement(i) {
+            let aid = el.CurrentAutomationId().map(|b| b.to_string()).unwrap_or_default();
+            if aid == "NotifyItemIcon" {
+                let name = el.CurrentName().map(|b| b.to_string()).unwrap_or_default();
+                if !uia_name.is_empty() && name == uia_name {
+                    return Some(el);
+                }
+                if uia_index == Some(seen) {
+                    by_index = Some(el);
+                }
+                seen += 1;
+            }
+        }
+    }
+    by_index
+}
+
 pub fn activate(item: &TrayItem) {
+    if item.uia_index.is_some() || !item.uia_name.is_empty() {
+        let uia_name = item.uia_name.clone();
+        let uia_index = item.uia_index;
+        let fallback_item = item.clone();
+        std::thread::spawn(move || unsafe {
+            let com = CoInitializeEx(None, COINIT_MULTITHREADED).is_ok();
+            let mut ok = false;
+            if let Some(ov) = HiddenOverflow::open() {
+                if let Some(el) = find_uia_notify_element(ov.hwnd, &uia_name, uia_index) {
+                    if let Ok(pat) = el.GetCurrentPattern(UIA_InvokePatternId) {
+                        if let Ok(inv) = pat.cast::<IUIAutomationInvokePattern>() {
+                            ok = inv.Invoke().is_ok();
+                        }
+                    }
+                }
+            }
+            if com {
+                CoUninitialize();
+            }
+            if !ok {
+                activate_fallback(&fallback_item);
+            }
+        });
+        return;
+    }
+    activate_fallback(item);
+}
+
+fn activate_fallback(item: &TrayItem) {
     if let Some(h) = find_main_window_of_pid(item.pid) {
         unsafe {
             let hwnd = HWND(h as *mut _);
@@ -240,22 +661,44 @@ pub fn activate(item: &TrayItem) {
             return;
         }
     }
-    // Single-instance tray apps (e.g. Zalo, Discord, Vikey) surface their main window when re-invoked
+    if item.exe.is_empty() {
+        return;
+    }
     let exe = item.exe.clone();
     std::thread::spawn(move || unsafe {
-        let _ = ShellExecuteW(None, w!("open"), &HSTRING::from(exe.as_str()), None, None, SW_SHOWNORMAL);
+        let _ = ShellExecuteW(
+            None,
+            w!("open"),
+            &HSTRING::from(exe.as_str()),
+            None,
+            None,
+            SW_SHOWNORMAL,
+        );
     });
 }
 
 pub fn open_folder(item: &TrayItem) {
+    if item.exe.is_empty() {
+        return;
+    }
     let arg = format!("/select,\"{}\"", item.exe);
     std::thread::spawn(move || unsafe {
-        let _ = ShellExecuteW(None, w!("open"), w!("explorer.exe"), &HSTRING::from(arg.as_str()), None, SW_SHOWNORMAL);
+        let _ = ShellExecuteW(
+            None,
+            w!("open"),
+            w!("explorer.exe"),
+            &HSTRING::from(arg.as_str()),
+            None,
+            SW_SHOWNORMAL,
+        );
     });
 }
 
 pub fn quit_app(item: &TrayItem) {
     let pid = item.pid;
+    if pid == 0 {
+        return;
+    }
     let mut closed_any = false;
     unsafe {
         let mut ctx = (pid, Vec::<isize>::new());
@@ -283,155 +726,336 @@ pub fn quit_app(item: &TrayItem) {
     }
 }
 
-fn find_overflow_hwnd() -> Option<HWND> {
-    unsafe {
-        use windows::Win32::UI::WindowsAndMessaging::FindWindowW;
-        FindWindowW(w!("TopLevelWindowForOverflowXamlIsland"), None)
-            .ok()
-            .filter(|h| !h.0.is_null())
-            .or_else(|| FindWindowW(w!("NotifyIconOverflowWindow"), None).ok().filter(|h| !h.0.is_null()))
-    }
+unsafe fn send_mouse(flags: windows::Win32::UI::Input::KeyboardAndMouse::MOUSE_EVENT_FLAGS) {
+    let inp = [INPUT {
+        r#type: INPUT_MOUSE,
+        Anonymous: INPUT_0 {
+            mi: MOUSEINPUT {
+                dwFlags: flags,
+                ..Default::default()
+            },
+        },
+    }];
+    SendInput(&inp, std::mem::size_of::<INPUT>() as i32);
 }
 
-pub fn has_native_overflow() -> bool {
-    find_overflow_hwnd().is_some()
+unsafe fn send_esc() {
+    let seq = [
+        INPUT {
+            r#type: INPUT_KEYBOARD,
+            Anonymous: INPUT_0 {
+                ki: KEYBDINPUT { wVk: VK_ESCAPE, ..Default::default() },
+            },
+        },
+        INPUT {
+            r#type: INPUT_KEYBOARD,
+            Anonymous: INPUT_0 {
+                ki: KEYBDINPUT {
+                    wVk: VK_ESCAPE,
+                    dwFlags: KEYEVENTF_KEYUP,
+                    ..Default::default()
+                },
+            },
+        },
+    ];
+    SendInput(&seq, std::mem::size_of::<INPUT>() as i32);
 }
 
-pub fn close_native_overflow() {
-    if let Some(ov) = find_overflow_hwnd() {
-        unsafe {
-            if IsWindowVisible(ov).as_bool() {
-                let _ = ShowWindow(ov, windows::Win32::UI::WindowsAndMessaging::SW_HIDE);
-            }
+unsafe fn style_native_popup(hwnd: HWND, dark: bool) {
+    let dark_val: BOOL = BOOL(if dark { 1 } else { 0 });
+    let _ = DwmSetWindowAttribute(
+        hwnd,
+        DWMWA_USE_IMMERSIVE_DARK_MODE,
+        &dark_val as *const _ as *const _,
+        std::mem::size_of::<BOOL>() as u32,
+    );
+    let corner = DWMWCP_ROUND;
+    let _ = DwmSetWindowAttribute(
+        hwnd,
+        DWMWA_WINDOW_CORNER_PREFERENCE,
+        &corner as *const _ as *const _,
+        std::mem::size_of::<u32>() as u32,
+    );
+    let backdrop = DWMSBT_TRANSIENTWINDOW;
+    let _ = DwmSetWindowAttribute(
+        hwnd,
+        DWMWA_SYSTEMBACKDROP_TYPE,
+        &backdrop as *const _ as *const _,
+        std::mem::size_of::<u32>() as u32,
+    );
+}
+
+unsafe fn snapshot_visible_popups() -> HashSet<isize> {
+    let mut set = HashSet::new();
+    unsafe extern "system" fn each(hwnd: HWND, lp: LPARAM) -> BOOL {
+        if IsWindowVisible(hwnd).as_bool() {
+            let set = &mut *(lp.0 as *mut HashSet<isize>);
+            set.insert(hwnd.0 as isize);
         }
+        BOOL(1)
     }
+    let _ = EnumWindows(Some(each), LPARAM(&mut set as *mut HashSet<isize> as isize));
+    set
 }
 
-fn invoke_chevron(tray_hwnd: HWND) -> bool {
-    use windows::Win32::System::Com::{CoCreateInstance, CLSCTX_INPROC_SERVER};
-    use windows::Win32::UI::Accessibility::{
-        CUIAutomation, IUIAutomation, IUIAutomationInvokePattern, TreeScope_Descendants, UIA_InvokePatternId,
+unsafe fn find_new_popup(before: &HashSet<isize>, ignore: HWND) -> Option<HWND> {
+    let mut found: Option<HWND> = None;
+    struct Ctx<'a> {
+        before: &'a HashSet<isize>,
+        ignore: isize,
+        found: &'a mut Option<HWND>,
+    }
+    unsafe extern "system" fn each(hwnd: HWND, lp: LPARAM) -> BOOL {
+        let ctx = &mut *(lp.0 as *mut Ctx);
+        let raw = hwnd.0 as isize;
+        if raw == ctx.ignore || ctx.before.contains(&raw) || !IsWindowVisible(hwnd).as_bool() {
+            return BOOL(1);
+        }
+        let mut cls_buf = [0u16; 64];
+        let n = GetClassNameW(hwnd, &mut cls_buf);
+        let cls = String::from_utf16_lossy(&cls_buf[..n.max(0) as usize]);
+        if cls == "BreezeOSTrayMenu" || cls == "NacreMenu" || cls == "TopLevelWindowForOverflowXamlIsland" {
+            return BOOL(1);
+        }
+        let mut r = RECT::default();
+        if GetWindowRect(hwnd, &mut r).is_ok() && (r.right - r.left) >= 40 && (r.bottom - r.top) >= 24 {
+            *ctx.found = Some(hwnd);
+            return BOOL(0);
+        }
+        BOOL(1)
+    }
+    let mut ctx = Ctx { before, ignore: ignore.0 as isize, found: &mut found };
+    let _ = EnumWindows(Some(each), LPARAM(&mut ctx as *mut Ctx as isize));
+    found
+}
+
+unsafe fn read_hmenu_items(menu_hwnd: HWND) -> (Vec<NativeMenuItem>, isize) {
+    let hmenu = HMENU(SendMessageW(menu_hwnd, MN_GETHMENU, Some(WPARAM(0)), Some(LPARAM(0))).0 as *mut _);
+    if hmenu.0.is_null() {
+        return (Vec::new(), 0);
+    }
+    let mut pid = 0u32;
+    let tid = GetWindowThreadProcessId(menu_hwnd, Some(&mut pid));
+    let mut gti = GUITHREADINFO {
+        cbSize: std::mem::size_of::<GUITHREADINFO>() as u32,
+        ..Default::default()
     };
-    use windows::Win32::UI::WindowsAndMessaging::FindWindowExW;
-    use windows_core::Interface;
-
-    unsafe {
-        let bridge = FindWindowExW(
-            Some(tray_hwnd),
-            None,
-            w!("Windows.UI.Composition.DesktopWindowContentBridge"),
-            None,
-        )
-        .unwrap_or(tray_hwnd);
-        let Ok(uia) = CoCreateInstance::<_, IUIAutomation>(&CUIAutomation, None, CLSCTX_INPROC_SERVER) else {
-            return false;
-        };
-        let Ok(root) = uia.ElementFromHandle(bridge) else {
-            return false;
-        };
-        let Ok(cond) = uia.CreateTrueCondition() else {
-            return false;
-        };
-        let Ok(arr) = root.FindAll(TreeScope_Descendants, &cond) else {
-            return false;
-        };
-        let n = arr.Length().unwrap_or(0);
-        for i in 0..n {
-            if let Ok(el) = arr.GetElement(i) {
-                let aid = el.CurrentAutomationId().map(|b| b.to_string()).unwrap_or_default();
-                let cls = el.CurrentClassName().map(|b| b.to_string()).unwrap_or_default();
-                // First SystemTrayIcon + SystemTray.NormalButton in Shell_TrayWnd is always "Show Hidden Icons"
-                if aid == "SystemTrayIcon" && cls == "SystemTray.NormalButton" {
-                    if let Ok(pat) = el.GetCurrentPattern(UIA_InvokePatternId) {
-                        if let Ok(inv) = pat.cast::<IUIAutomationInvokePattern>() {
-                            return inv.Invoke().is_ok();
-                        }
-                    }
-                }
-            }
+    let mut owner_hwnd = if GetGUIThreadInfo(tid, &mut gti).is_ok() && !gti.hwndMenuOwner.0.is_null() {
+        gti.hwndMenuOwner.0 as isize
+    } else {
+        0
+    };
+    if owner_hwnd == 0 {
+        if let Ok(o) = GetWindow(menu_hwnd, GW_OWNER) {
+            owner_hwnd = o.0 as isize;
         }
-        false
     }
+
+    let count = GetMenuItemCount(Some(hmenu));
+    if count <= 0 {
+        return (Vec::new(), owner_hwnd);
+    }
+    let mut out = Vec::new();
+    let mut readable = 0usize;
+    for pos in 0..count as u32 {
+        let mut info = MENUITEMINFOW {
+            cbSize: std::mem::size_of::<MENUITEMINFOW>() as u32,
+            fMask: MIIM_ID | MIIM_FTYPE | MIIM_STATE | MIIM_SUBMENU,
+            ..Default::default()
+        };
+        if GetMenuItemInfoW(hmenu, pos, true, &mut info).is_err() {
+            continue;
+        }
+        if info.fType.0 & MFT_SEPARATOR.0 != 0 {
+            if out.last().map(|e: &NativeMenuItem| !e.separator).unwrap_or(false) {
+                out.push(NativeMenuItem {
+                    id: 0,
+                    pos,
+                    label: String::new(),
+                    accel: String::new(),
+                    enabled: false,
+                    checked: false,
+                    separator: true,
+                });
+            }
+            continue;
+        }
+        let mut buf = [0u16; 256];
+        let n = GetMenuStringW(hmenu, pos, Some(&mut buf), MF_BYPOSITION);
+        let raw = String::from_utf16_lossy(&buf[..n.max(0) as usize]);
+        let (label, accel) = match raw.split_once('\t') {
+            Some((l, a)) => (strip_menu_accel(l), a.trim().to_string()),
+            None => (strip_menu_accel(&raw), String::new()),
+        };
+        if label.is_empty() {
+            // Owner-drawn menus with empty text cannot be faithfully cloned
+            if info.fType.0 & MFT_OWNERDRAW.0 != 0 {
+                return (Vec::new(), owner_hwnd);
+            }
+            continue;
+        }
+        readable += 1;
+        let enabled = info.fState.0 & (MFS_DISABLED.0 | MFS_GRAYED.0) == 0;
+        let checked = info.fState.0 & MFS_CHECKED.0 != 0;
+        let is_sub = !info.hSubMenu.0.is_null();
+        out.push(NativeMenuItem {
+            id: info.wID,
+            pos,
+            label: if is_sub { format!("{label}  ›") } else { label },
+            accel,
+            enabled,
+            checked,
+            separator: false,
+        });
+    }
+    while out.last().map(|e| e.separator).unwrap_or(false) {
+        out.pop();
+    }
+    if readable == 0 {
+        out.clear();
+    }
+    (out, owner_hwnd)
 }
 
-pub fn toggle_native_overflow(area: nacre_core::display::Area, anchor_cx: i32, anchor_y: i32) -> bool {
-    let Some(ov) = find_overflow_hwnd() else {
+unsafe fn trigger_hidden_right_click(uia_name: &str, uia_index: Option<usize>, sx: i32, sy: i32) -> bool {
+    let Some(ov) = HiddenOverflow::open() else {
         return false;
     };
-    let ov_raw = ov.0 as isize;
-    unsafe {
-        use windows::Win32::UI::WindowsAndMessaging::{
-            SetWindowPos, HWND_TOPMOST, SWP_ASYNCWINDOWPOS, SWP_NOSIZE, SW_HIDE,
-        };
-        if IsWindowVisible(ov).as_bool() {
-            let mut r = RECT::default();
-            if GetWindowRect(ov, &mut r).is_ok() {
-                let (ow, oh) = (r.right - r.left, r.bottom - r.top);
-                if area.contains(r.left + ow / 2, r.top + oh / 2) {
-                    let _ = ShowWindow(ov, SW_HIDE);
-                    return true;
-                }
-                let nx = (anchor_cx - ow / 2).clamp(area.x + 8, (area.right() - ow - 8).max(area.x + 8));
-                let ny = anchor_y + 6;
-                let _ = SetWindowPos(ov, Some(HWND_TOPMOST), nx, ny, 0, 0, SWP_NOSIZE | SWP_ASYNCWINDOWPOS);
-                let _ = SetForegroundWindow(ov);
-                return true;
-            }
-        }
+    let Some(el) = find_uia_notify_element(ov.hwnd, uia_name, uia_index) else {
+        return false;
+    };
+    let Ok(el_r) = el.CurrentBoundingRectangle() else {
+        return false;
+    };
+    let mut ov_r = RECT::default();
+    if GetWindowRect(ov.hwnd, &mut ov_r).is_err() {
+        return false;
     }
+    let icon_cx = (el_r.left + el_r.right) / 2;
+    let icon_cy = (el_r.top + el_r.bottom) / 2;
+    // Align target icon directly beneath the user's cursor (sx, sy) so there is zero cursor jump
+    let dx = sx - icon_cx;
+    let dy = sy - icon_cy;
+    let _ = SetWindowPos(
+        ov.hwnd,
+        Some(HWND_TOPMOST),
+        ov_r.left + dx,
+        ov_r.top + dy,
+        0,
+        0,
+        SWP_NOSIZE | SWP_NOACTIVATE,
+    );
+    let _ = SetCursorPos(sx, sy);
+    std::thread::sleep(Duration::from_millis(16));
+    send_mouse(MOUSEEVENTF_RIGHTDOWN);
+    std::thread::sleep(Duration::from_millis(20));
+    send_mouse(MOUSEEVENTF_RIGHTUP);
+    // Drop `ov` immediately hides & restores TopLevelWindowForOverflowXamlIsland
+    true
+}
 
-    std::thread::spawn(move || {
-        use std::time::Duration;
-        use windows::Win32::System::Com::{CoInitializeEx, CoUninitialize, COINIT_MULTITHREADED};
-        use windows::Win32::UI::WindowsAndMessaging::{
-            SetWindowPos, HWND_TOPMOST, SWP_ASYNCWINDOWPOS, SWP_NOSIZE,
-        };
+/// Captures an app's real tray right-click menu. Must be called from a worker thread.
+pub fn capture_context_menu(item: &TrayItem, sx: i32, sy: i32, dark: bool) -> ContextMenuResult {
+    if item.uia_index.is_none() && item.uia_name.is_empty() {
+        return ContextMenuResult::Fallback;
+    }
+    unsafe {
+        let com = CoInitializeEx(None, COINIT_MULTITHREADED).is_ok();
+        let before = snapshot_visible_popups();
+        let ov_hwnd = find_overflow_hwnd().unwrap_or_default();
+        let clicked = trigger_hidden_right_click(&item.uia_name, item.uia_index, sx, sy);
+        if !clicked {
+            if com {
+                CoUninitialize();
+            }
+            return ContextMenuResult::Fallback;
+        }
 
-        let com = unsafe { CoInitializeEx(None, COINIT_MULTITHREADED).is_ok() };
-        let prim_area = crate::monitors::list()
-            .into_iter()
-            .find(|m| m.primary)
-            .map(|m| m.area)
-            .unwrap_or(area);
-        let invoked = crate::shell::taskbar::with_tray_ready_on_area(prim_area, invoke_chevron).unwrap_or(false);
-        let ov_h = HWND(ov_raw as *mut _);
-        if !invoked {
-            unsafe {
-                let _ = ShowWindow(ov_h, SW_SHOW);
-            }
-        }
-        for _ in 0..45 {
-            if unsafe { IsWindowVisible(ov_h).as_bool() } {
-                break;
-            }
-            std::thread::sleep(Duration::from_millis(10));
-        }
-        // Pin overflow flyout directly underneath Breeze Bar's ^ icon on the clicked monitor
-        for _ in 0..18 {
-            unsafe {
-                if !IsWindowVisible(ov_h).as_bool() {
+        let mut result = ContextMenuResult::Fallback;
+        for _ in 0..24 {
+            std::thread::sleep(Duration::from_millis(12));
+            if let Ok(m) = FindWindowW(w!("#32768"), None) {
+                if !m.0.is_null() && IsWindowVisible(m).as_bool() {
+                    let (items, owner_hwnd) = read_hmenu_items(m);
+                    if !items.is_empty() {
+                        // Dismiss native #32768 immediately so only BreezeOS Liquid Glass Menu shows
+                        let _ = PostMessageW(Some(m), WM_CLOSE, WPARAM(0), LPARAM(0));
+                        send_esc();
+                        result = ContextMenuResult::Captured { items, owner_hwnd };
+                    } else {
+                        // Owner-drawn #32768 (e.g. Vikey): keep it open at cursor & style with DWM
+                        style_native_popup(m, dark);
+                        result = ContextMenuResult::NativeShown;
+                    }
                     break;
                 }
-                let mut r = RECT::default();
-                if GetWindowRect(ov_h, &mut r).is_ok() {
-                    let (ow, oh) = (r.right - r.left, r.bottom - r.top);
-                    if ow > 20 && oh > 20 {
-                        let nx = (anchor_cx - ow / 2).clamp(area.x + 8, (area.right() - ow - 8).max(area.x + 8));
-                        let ny = anchor_y + 6;
-                        if (r.left - nx).abs() > 2 || (r.top - ny).abs() > 2 {
-                            let _ = SetWindowPos(ov_h, Some(HWND_TOPMOST), nx, ny, 0, 0, SWP_NOSIZE | SWP_ASYNCWINDOWPOS);
-                        }
-                    }
-                }
-                let _ = SetForegroundWindow(ov_h);
             }
-            std::thread::sleep(Duration::from_millis(14));
+            if let Some(pop) = find_new_popup(&before, ov_hwnd) {
+                // Custom Electron/Chromium/Flutter/Qt popup (e.g. Discord, Zalo, RustDesk)
+                style_native_popup(pop, dark);
+                result = ContextMenuResult::NativeShown;
+                break;
+            }
         }
         if com {
-            unsafe { CoUninitialize() };
+            CoUninitialize();
+        }
+        result
+    }
+}
+
+/// Executes a captured native menu item (supports both WM_COMMAND and TPM_RETURNCMD apps).
+pub fn invoke_context_item(item: &TrayItem, owner_hwnd: isize, pos: u32, cmd_id: u32, sx: i32, sy: i32) {
+    let uia_name = item.uia_name.clone();
+    let uia_index = item.uia_index;
+    std::thread::spawn(move || unsafe {
+        let com = CoInitializeEx(None, COINIT_MULTITHREADED).is_ok();
+        let mut orig_pt = POINT::default();
+        let _ = GetCursorPos(&mut orig_pt);
+
+        let mut executed = false;
+        if trigger_hidden_right_click(&uia_name, uia_index, sx, sy) {
+            for _ in 0..24 {
+                std::thread::sleep(Duration::from_millis(10));
+                if let Ok(m) = FindWindowW(w!("#32768"), None) {
+                    if !m.0.is_null() && IsWindowVisible(m).as_bool() {
+                        // Make #32768 invisible while clicking target item pos
+                        let ex = GetWindowLongW(m, GWL_EXSTYLE);
+                        SetWindowLongW(m, GWL_EXSTYLE, ex | WS_EX_LAYERED.0 as i32);
+                        let _ = SetLayeredWindowAttributes(m, COLORREF(0), 1, LWA_ALPHA);
+
+                        let hmenu = HMENU(SendMessageW(m, MN_GETHMENU, Some(WPARAM(0)), Some(LPARAM(0))).0 as *mut _);
+                        let mut rc = RECT::default();
+                        if !hmenu.0.is_null() && GetMenuItemRect(None, hmenu, pos, &mut rc).is_ok() {
+                            let cx = (rc.left + rc.right) / 2;
+                            let cy = (rc.top + rc.bottom) / 2;
+                            let _ = SetCursorPos(cx, cy);
+                            std::thread::sleep(Duration::from_millis(12));
+                            send_mouse(MOUSEEVENTF_LEFTDOWN);
+                            std::thread::sleep(Duration::from_millis(16));
+                            send_mouse(MOUSEEVENTF_LEFTUP);
+                            let _ = SetCursorPos(orig_pt.x, orig_pt.y);
+                            executed = true;
+                        } else {
+                            send_esc();
+                        }
+                        break;
+                    }
+                }
+            }
+        }
+        if !executed && owner_hwnd != 0 && cmd_id != 0 {
+            let _ = PostMessageW(
+                Some(HWND(owner_hwnd as *mut _)),
+                WM_COMMAND,
+                WPARAM(cmd_id as usize),
+                LPARAM(0),
+            );
+        }
+        if com {
+            CoUninitialize();
         }
     });
-    true
 }
 
 #[cfg(test)]
@@ -450,5 +1074,12 @@ mod tests {
         let p = normalize_tray_exe(r"%SystemRoot%\System32\SecurityHealthSystray.exe");
         assert!(!p.contains("%SystemRoot%"));
         assert!(p.ends_with("SecurityHealthSystray.exe"));
+    }
+
+    #[test]
+    fn strips_menu_mnemonic_ampersands() {
+        assert_eq!(strip_menu_accel("&Open"), "Open");
+        assert_eq!(strip_menu_accel("Save && &Exit"), "Save & Exit");
+        assert_eq!(strip_menu_accel("  &Settings  "), "Settings");
     }
 }
