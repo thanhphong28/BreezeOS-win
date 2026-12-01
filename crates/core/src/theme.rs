@@ -39,7 +39,7 @@ impl Preset {
 
     pub fn title(self) -> &'static str {
         match self {
-            Preset::Default => "Bawaan",
+            Preset::Default => "Default",
             Preset::Prism => "Prism",
             Preset::Neon => "Neon",
             Preset::Aurora => "Aurora",
@@ -82,10 +82,10 @@ impl VisStyle {
 
     pub fn title(self) -> &'static str {
         match self {
-            VisStyle::Bars => "Batang",
-            VisStyle::Spectrum => "Spektrum",
-            VisStyle::Wave => "Gelombang",
-            VisStyle::Dots => "Titik",
+            VisStyle::Bars => "Bars",
+            VisStyle::Spectrum => "Spectrum",
+            VisStyle::Wave => "Wave",
+            VisStyle::Dots => "Dots",
         }
     }
 

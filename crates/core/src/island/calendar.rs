@@ -39,8 +39,8 @@ pub fn shift_month(y: i32, m: u32, delta: i32) -> (i32, u32) {
 
 pub fn month_name(m: u32) -> &'static str {
     const N: [&str; 12] = [
-        "Januari", "Februari", "Maret", "April", "Mei", "Juni", "Juli", "Agustus", "September", "Oktober", "November",
-        "Desember",
+        "January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November",
+        "December",
     ];
     N[(m.clamp(1, 12) - 1) as usize]
 }

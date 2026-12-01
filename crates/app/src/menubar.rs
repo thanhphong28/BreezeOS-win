@@ -1348,65 +1348,65 @@ impl Bar {
         match id {
             CTRL => {
                 let on = |b: Option<bool>| match b {
-                    Some(true) => format!("\u{2713} {}", prefs::tr("Aktif")),
-                    Some(false) => prefs::tr("Mati").to_string(),
+                    Some(true) => format!("\u{2713} {}", prefs::tr("On")),
+                    Some(false) => prefs::tr("Off").to_string(),
                     None => "-".to_string(),
                 };
                 let vol = nacre_platform::audio::latest();
-                let vtxt = if vol.available { format!("{} {}%{}", prefs::tr("Volume"), (vol.level * 100.0).round() as i32, if vol.muted { format!(" {}", prefs::tr("(senyap)")) } else { String::new() }) } else { prefs::tr("Volume").to_string() };
+                let vtxt = if vol.available { format!("{} {}%{}", prefs::tr("Volume"), (vol.level * 100.0).round() as i32, if vol.muted { format!(" {}", prefs::tr("(muted)")) } else { String::new() }) } else { prefs::tr("Volume").to_string() };
                 let btxt = match nacre_platform::brightness::latest() {
-                    Some(v) => format!("{} {}%", prefs::tr("Kecerahan"), v),
-                    None => prefs::tr("Kecerahan").to_string(),
+                    Some(v) => format!("{} {}%", prefs::tr("Brightness"), v),
+                    None => prefs::tr("Brightness").to_string(),
                 };
                 vec![
                     a(800, &format!("Wi-Fi  \u{2013}  {}", on(self.wifi))).with_accel(""),
                     a(801, &format!("Bluetooth  \u{2013}  {}", on(self.bt))),
                     Item::separator(),
                     Item::action(0, &vtxt, false),
-                    Item::action(802, &prefs::tr("Naikkan Volume"), vol.available),
-                    Item::action(803, &prefs::tr("Turunkan Volume"), vol.available),
-                    Item::action(804, &prefs::tr("Bisukan / Bunyikan"), vol.available),
+                    Item::action(802, &prefs::tr("Volume Up"), vol.available),
+                    Item::action(803, &prefs::tr("Volume Down"), vol.available),
+                    Item::action(804, &prefs::tr("Mute / Unmute"), vol.available),
                     Item::separator(),
                     Item::action(0, &btxt, false),
-                    Item::action(805, &prefs::tr("Lebih Terang"), nacre_platform::brightness::latest().is_some()),
-                    Item::action(806, &prefs::tr("Lebih Redup"), nacre_platform::brightness::latest().is_some()),
+                    Item::action(805, &prefs::tr("Brighter"), nacre_platform::brightness::latest().is_some()),
+                    Item::action(806, &prefs::tr("Dimmer"), nacre_platform::brightness::latest().is_some()),
                     Item::separator(),
-                    a(807, &format!("{}{}", if prefs::get().stage { "\u{2713} " } else { "" }, prefs::tr("Scene"))),
+                    a(807, &format!("{}{}", if prefs::get().stage { "\u{2713} " } else { "" }, prefs::tr("Breeze Scene"))),
                     a(808, &prefs::tr("Overview")).with_accel("Ctrl+↑"),
                     a(809, &prefs::tr("Apps")).with_accel("Ctrl+Shift+Space"),
                     Item::separator(),
-                    a(810, &prefs::tr("Pengaturan BreezeOS…")),
-                    a(811, &prefs::tr("Pengaturan Sistem…")),
+                    a(810, &prefs::tr("BreezeOS Settings…")),
+                    a(811, &prefs::tr("System Settings…")),
                 ]
             }
             LOGO => vec![
-                a(100, &prefs::tr("Tentang PC Ini")),
+                a(100, &prefs::tr("About This PC")),
                 Item::separator(),
-                a(101, &prefs::tr("Pengaturan Sistem…")),
-                a(102, &prefs::tr("Toko Microsoft…")),
+                a(101, &prefs::tr("System Settings…")),
+                a(102, &prefs::tr("Microsoft Store…")),
                 Item::separator(),
-                a(103, &prefs::tr("Pengaturan BreezeOS…")),
+                a(103, &prefs::tr("BreezeOS Settings…")),
                 a(105, &prefs::tr("Apps")).with_accel("Ctrl+Shift+Space"),
                 a(106, &prefs::tr("Overview")).with_accel("Ctrl+↑"),
-                a(104, &prefs::tr("Paksa Keluar…")),
+                a(104, &prefs::tr("Force Quit…")),
                 Item::separator(),
-                a(110, &prefs::tr("Tidur")),
-                a(111, &prefs::tr("Mulai Ulang…")),
-                a(112, &prefs::tr("Matikan…")),
+                a(110, &prefs::tr("Sleep")),
+                a(111, &prefs::tr("Restart…")),
+                a(112, &prefs::tr("Shut Down…")),
                 Item::separator(),
-                a(113, &prefs::tr("Kunci Layar")),
-                a(114, &prefs::tr("Keluar…")),
+                a(113, &prefs::tr("Lock Screen")),
+                a(114, &prefs::tr("Log Out…")),
             ],
             APP => {
                 let name = self.app_label();
                 vec![
-                    a(200, &format!("{} {}", prefs::tr("Tentang"), name)),
+                    a(200, &format!("{} {}", prefs::tr("About"), name)),
                     Item::separator(),
-                    a(201, &format!("{} {}", prefs::tr("Sembunyikan"), name)).with_accel("Ctrl+Alt+H"),
-                    a(202, &prefs::tr("Sembunyikan Lainnya")),
-                    a(203, &prefs::tr("Tampilkan Semua")),
+                    a(201, &format!("{} {}", prefs::tr("Hide"), name)).with_accel("Ctrl+Alt+H"),
+                    a(202, &prefs::tr("Hide Others")),
+                    a(203, &prefs::tr("Show All")),
                     Item::separator(),
-                    a(204, &format!("{} {}", prefs::tr("Keluar dari"), name)).with_accel("Ctrl+Alt+Q"),
+                    a(204, &format!("{} {}", prefs::tr("Quit"), name)).with_accel("Ctrl+Alt+Q"),
                 ]
             }
             n if (PROF0..PROF0 + 12).contains(&n) => {
@@ -1503,11 +1503,11 @@ impl Bar {
             104 => launch::show("taskmgr.exe", ""),
             105 => crate::launchpad::toggle(),
             106 => crate::mission::toggle(),
-            110 => confirm_power("Tidur sekarang?", "rundll32.exe", "powrprof.dll,SetSuspendState 0,1,0"),
-            111 => confirm_power("Mulai ulang komputer sekarang?", "shutdown.exe", "/r /t 0"),
-            112 => confirm_power("Matikan komputer sekarang?", "shutdown.exe", "/s /t 0"),
+            110 => confirm_power("Sleep now?", "rundll32.exe", "powrprof.dll,SetSuspendState 0,1,0"),
+            111 => confirm_power("Restart the computer now?", "shutdown.exe", "/r /t 0"),
+            112 => confirm_power("Shut down the computer now?", "shutdown.exe", "/s /t 0"),
             113 => launch::run("rundll32.exe", "user32.dll,LockWorkStation"),
-            114 => confirm_power("Keluar dari akun sekarang?", "shutdown.exe", "/l"),
+            114 => confirm_power("Sign out now?", "shutdown.exe", "/l"),
             800 | 801 => {
                 if let Some(rd) = &self.radios {
                     let (k, cur) = if cmd == 800 { (nacre_platform::radio::Kind::Wifi, self.wifi) } else { (nacre_platform::radio::Kind::Bluetooth, self.bt) };

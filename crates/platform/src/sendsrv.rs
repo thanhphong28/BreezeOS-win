@@ -199,7 +199,7 @@ pub fn start(paths: &[String], lang: nacre_core::i18n::Lang, notify: impl Fn() +
     if files.is_empty() {
         return Err("tidak ada berkas (folder belum didukung)".into());
     }
-    let ip = if std::env::var_os("NACRE_SEND_LOOPBACK").is_some() { Ipv4Addr::LOCALHOST } else { lan_ip().ok_or("tidak tersambung ke jaringan lokal")? };
+    let ip = if std::env::var_os("NACRE_SEND_LOOPBACK").is_some() { Ipv4Addr::LOCALHOST } else { lan_ip().ok_or("Not connected to a local network")? };
     let listener = TcpListener::bind((ip, 0)).map_err(|e| e.to_string())?;
     let addr = listener.local_addr().map_err(|e| e.to_string())?;
     let tok = token(&random10());
@@ -228,7 +228,7 @@ pub fn start(paths: &[String], lang: nacre_core::i18n::Lang, notify: impl Fn() +
             });
         }
     });
-    crate::log::line("kirim", &format!("sesi dimulai: {n} berkas, port {}", addr.port()));
+    crate::log::line("Send", &format!("sesi dimulai: {n} berkas, port {}", addr.port()));
     Ok(Server { url: link, progress: rx, stop, addr })
 }
 

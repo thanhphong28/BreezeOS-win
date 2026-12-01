@@ -428,7 +428,7 @@ mod tests {
         assert_eq!(h.iter().map(|e| e.text.as_str()).collect::<Vec<_>>(), vec!["a", "b"]);
         push(&mut h, "   ", 1003);
         assert_eq!(h.len(), 2, "kosong diabaikan");
-        push(&mut h, "baru", 1000 + KEEP_SECS + 10);
+        push(&mut h, "New", 1000 + KEEP_SECS + 10);
         assert_eq!(h.len(), 1, "yang lebih tua dari 8 jam dibuang");
         for i in 0..150 {
             push(&mut h, &format!("x{i}"), 5_000_000 + i);

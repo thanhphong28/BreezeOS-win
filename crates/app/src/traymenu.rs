@@ -81,6 +81,7 @@ pub fn is_open() -> bool {
 }
 
 pub fn close() {
+    tray::close_native_overflow();
     if let Some(mut s) = TRAY_POP.with(|c| c.borrow_mut().take()) {
         if let Some((mut m, _)) = s.ctx_menu.take() {
             m.destroy();
@@ -95,6 +96,9 @@ pub fn close() {
 }
 
 pub fn toggle(comp: &Compositor, area: Area, anchor_cx: i32, anchor_y: i32, dpi: f32) {
+    if tray::toggle_native_overflow(area, anchor_cx, anchor_y) {
+        return;
+    }
     if is_open() {
         close();
         return;
@@ -291,7 +295,7 @@ impl TrayPop {
             .hover
             .and_then(|i| self.items.get(i))
             .map(|it| it.name.clone())
-            .unwrap_or_else(|| prefs::tr("Aplikasi latar belakang").to_string());
+            .unwrap_or_else(|| prefs::tr("Background apps").to_string());
         let hcy = (PAD_DP + HEAD_DP * 0.42) * d;
         self.text(&root, &title, PAD_DP * d, hcy, (12.0 * d).round() as i32, 600, fg, 0.92, w - 50.0 * d);
 
@@ -309,7 +313,7 @@ impl TrayPop {
         if self.items.is_empty() {
             self.text(
                 &root,
-                prefs::tr("Tidak ada aplikasi latar belakang"),
+                prefs::tr("No background apps"),
                 PAD_DP * d,
                 top_y + 18.0 * d,
                 (12.0 * d).round() as i32,
@@ -419,10 +423,10 @@ unsafe extern "system" fn tp_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
                 }
                 let (sx, sy) = (s.popup.rect.0 + x.round() as i32, s.popup.rect.1 + y.round() as i32);
                 let items = vec![
-                    MItem::action(1, prefs::tr("Buka aplikasi"), true),
-                    MItem::action(2, prefs::tr("Buka lokasi berkas"), true),
+                    MItem::action(1, prefs::tr("Open app"), true),
+                    MItem::action(2, prefs::tr("Open file location"), true),
                     MItem::separator(),
-                    MItem::action(3, prefs::tr("Keluar dari aplikasi"), true),
+                    MItem::action(3, prefs::tr("Quit app"), true),
                 ];
                 let tier = {
                     let c = sys::conditions();

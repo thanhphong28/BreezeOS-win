@@ -102,9 +102,9 @@ mod tests {
     #[test]
     fn higher_kind_wins_and_newest_breaks_ties() {
         let mut q = Queue::default();
-        q.push(Kind::Device, "bt:a", "Earbuds", "Tersambung", 0, Some(DEVICE_MS));
-        q.push(Kind::Reminder, "todo:1", "Rapat", "15:30", 10, None);
-        q.push(Kind::Device, "bt:b", "Mouse", "Tersambung", 20, Some(DEVICE_MS));
+        q.push(Kind::Device, "bt:a", "Earbuds", "Connected", 0, Some(DEVICE_MS));
+        q.push(Kind::Reminder, "todo:1", "Meetings", "15:30", 10, None);
+        q.push(Kind::Device, "bt:b", "Mouse", "Connected", 20, Some(DEVICE_MS));
         assert_eq!(q.current(30).unwrap().key, "todo:1");
         let id = q.current(30).unwrap().id;
         q.dismiss(id);
@@ -128,7 +128,7 @@ mod tests {
     #[test]
     fn same_key_replaces() {
         let mut q = Queue::default();
-        q.push(Kind::Device, "drive:E", "Flashdisk", "Tersambung", 0, Some(DEVICE_MS));
+        q.push(Kind::Device, "drive:E", "Flashdisk", "Connected", 0, Some(DEVICE_MS));
         q.push(Kind::Device, "drive:E", "Flashdisk", "Dilepas", 10, Some(DEVICE_MS));
         assert_eq!(q.len(), 1);
         assert_eq!(q.current(20).unwrap().sub, "Dilepas");

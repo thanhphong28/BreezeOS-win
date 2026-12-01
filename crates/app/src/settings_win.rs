@@ -205,7 +205,7 @@ enum Thumb {
 
 const ACCENT_KEEP: u8 = 254;
 
-const ACCENT_NAMES: [&str; 9] = ["Multiwarna", "Biru", "Ungu", "Merah Muda", "Merah", "Oranye", "Kuning", "Hijau", "Grafit"];
+const ACCENT_NAMES: [&str; 9] = ["Multicolor", "Blue", "Purple", "Pink", "Red", "Orange", "Yellow", "Green", "Graphite"];
 
 fn row_label(r: &RowDef) -> &'static str {
     match r {
@@ -218,14 +218,14 @@ const DONATE_URL: &str = "https://github.com/thanhphong28/BreezeOS-win";
 
 fn focus_label(name: &str, rest: bool) -> &'static str {
     match (name, rest) {
-        ("Kerja", false) => "Kerja · fokus",
-        ("Kerja", true) => "Kerja · istirahat",
-        ("Belajar", false) => "Belajar · fokus",
-        ("Belajar", true) => "Belajar · istirahat",
-        ("Baca", false) => "Baca · fokus",
-        ("Baca", true) => "Baca · istirahat",
-        (_, false) => "Kustom · fokus",
-        (_, true) => "Kustom · istirahat",
+        ("Work", false) => "Work · focus",
+        ("Work", true) => "Work · break",
+        ("Study", false) => "Study · focus",
+        ("Study", true) => "Study · break",
+        ("Reading", false) => "Reading · focus",
+        ("Reading", true) => "Reading · break",
+        (_, false) => "Custom · focus",
+        (_, true) => "Custom · break",
     }
 }
 
@@ -235,22 +235,22 @@ fn screen_row(part: u8, cur: nacre_core::display::Screen) -> Option<RowDef> {
     if count <= 1 && cur == Screen::Primary {
         return None;
     }
-    let names = ["Layar 1", "Layar 2", "Layar 3", "Layar 4"];
-    let mut opts = vec![(prefs::tr("Utama"), Action::Screen(part, Screen::Primary))];
+    let names = ["Screen 1", "Screen 2", "Screen 3", "Screen 4"];
+    let mut opts = vec![(prefs::tr("Main"), Action::Screen(part, Screen::Primary))];
     for (i, n) in names.iter().enumerate().take(count.max(1)) {
         opts.push((prefs::tr(n), Action::Screen(part, Screen::Nth(i as u8 + 1))));
     }
     let screens = opts.len() - 1;
     // Breeze Bar (0), Upper Bar (1), and Breeze Notch (2) can all be shown on every monitor at once.
     if part == 0 || part == 1 || part == 2 {
-        opts.push((prefs::tr("Semua"), Action::Screen(part, Screen::All)));
+        opts.push((prefs::tr("All"), Action::Screen(part, Screen::All)));
     }
     let sel = match cur {
         Screen::Primary => 0,
         Screen::Nth(n) => (n as usize).min(screens),
         Screen::All => opts.len() - 1,
     };
-    Some(RowDef::Seg(prefs::tr("Tampilkan di"), opts, sel))
+    Some(RowDef::Seg(prefs::tr("Show on"), opts, sel))
 }
 
 fn close_button(d: f32) -> (f32, f32, f32) {
@@ -696,7 +696,7 @@ impl Win {
                         }
                         if i == *sel {
                             self.rect(c, sx + dia * 0.32, cy + dia * 0.32, dia * 0.36, dia * 0.36, dia * 0.18, Color { A: 255, R: 255, G: 255, B: 255 });
-                            self.text(c, prefs::tr(ACCENT_NAMES.get(i).copied().unwrap_or("Tema")), sx + dia / 2.0, cy + dia + 5.0 * d, 10.5, 500, look.fg, 0.7, 1);
+                            self.text(c, prefs::tr(ACCENT_NAMES.get(i).copied().unwrap_or("Theme")), sx + dia / 2.0, cy + dia + 5.0 * d, 10.5, 500, look.fg, 0.7, 1);
                         }
                         let v = if i == 0 { nacre_core::settings::ACCENT_MULTI } else if i > nacre_core::settings::ACCENTS.len() { ACCENT_KEEP } else { (i - 1) as u8 };
                         self.region(sx - 2.0 * d, y, dia + 4.0 * d, rh, Action::Accent(v));
@@ -806,12 +806,12 @@ impl Win {
                     }
                     let (badge, rgb): (&str, [u8; 3]) = match state {
                         0 => (prefs::tr("Valid"), [48, 209, 88]),
-                        1 => (prefs::tr("Sebagian"), [255, 159, 10]),
-                        _ => (prefs::tr("Ditolak"), [255, 69, 58]),
+                        1 => (prefs::tr("Partial"), [255, 159, 10]),
+                        _ => (prefs::tr("Rejected"), [255, 69, 58]),
                     };
                     let mut bx = rx;
                     if let Some(a) = act {
-                        let label = prefs::tr("Pakai");
+                        let label = prefs::tr("Apply");
                         let vw = (measure(label, &Style { px: (12.5 * d).round() as i32, weight: 500 }).0 as f32 + 32.0 * d).max(72.0 * d);
                         let bh = 26.0 * d;
                         let by = y + (rh - bh) / 2.0;
@@ -849,7 +849,7 @@ impl Win {
                         self.region(rx0 - 2.0 * d, y, rs + 4.0 * d, rh, Action::ResetSearchKey);
                         right_edge = rx0 - 8.0 * d;
                     }
-                    let shown = if *recording { prefs::tr("Tekan Ctrl / Alt / Win + tombol…") } else { value.as_str() };
+                    let shown = if *recording { prefs::tr("Press Ctrl / Alt / Win + key…") } else { value.as_str() };
                     let vw = (measure(shown, &Style { px: (12.5 * d).round() as i32, weight: 600 }).0 as f32 + 28.0 * d).max(96.0 * d);
                     let bx = right_edge - vw;
                     self.rect(c, bx, by, vw, bh, bh / 2.0, if *recording { col(accent, 230) } else { col(look.fg, 30) });
@@ -874,21 +874,21 @@ impl Win {
             _ => return groups,
         };
         if page == 2 {
-            let names = ["Kerja", "Belajar", "Baca", "Kustom"];
-            let mut rows = vec![RowDef::Text(prefs::tr("Nama fokus kustom"), s.focus_name.as_str().to_string(), prefs::tr("Kustom").to_string(), 2)];
+            let names = ["Work", "Study", "Reading", "Custom"];
+            let mut rows = vec![RowDef::Text(prefs::tr("Custom focus name"), s.focus_name.as_str().to_string(), prefs::tr("Custom").to_string(), 2)];
             for (i, n) in names.iter().enumerate() {
                 rows.push(RowDef::Slider(prefs::tr(focus_label(n, false)), s.focus_mins[i], 20 + i as u8));
                 rows.push(RowDef::Slider(prefs::tr(focus_label(n, true)), s.break_mins[i], 24 + i as u8));
             }
-            groups.push((Some(prefs::tr("Sesi fokus")), rows));
-            groups.push((Some(prefs::tr("Rapat")), vec![RowDef::Toggle(prefs::tr("Pengingat rapat dari Kalender Windows"), s.meeting_companion, Action::Meeting)]));
+            groups.push((Some(prefs::tr("Focus sessions")), rows));
+            groups.push((Some(prefs::tr("Meetings")), vec![RowDef::Toggle(prefs::tr("Meeting reminders from Windows Calendar"), s.meeting_companion, Action::Meeting)]));
             if s.notch_idle == 0 {
                 use nacre_core::notch::glance::{Decor, Layout};
                 let mut rows = vec![
-                    RowDef::Seg(prefs::tr("Tata letak"), vec![(prefs::tr("Bergantian"), Action::CapLayout(Layout::Rotate)), (prefs::tr("Berdampingan"), Action::CapLayout(Layout::Split))], usize::from(s.capsule_layout == Layout::Split)),
+                    RowDef::Seg(prefs::tr("Layout"), vec![(prefs::tr("Rotate"), Action::CapLayout(Layout::Rotate)), (prefs::tr("Side by side"), Action::CapLayout(Layout::Split))], usize::from(s.capsule_layout == Layout::Split)),
                     RowDef::Seg(
-                        prefs::tr("Hiasan"),
-                        vec![(prefs::tr("Tidak ada"), Action::CapDecor(Decor::None)), (prefs::tr("Titik aksen"), Action::CapDecor(Decor::Dot)), (prefs::tr("Kilau tepi"), Action::CapDecor(Decor::Edge))],
+                        prefs::tr("Decoration"),
+                        vec![(prefs::tr("None"), Action::CapDecor(Decor::None)), (prefs::tr("Accent dot"), Action::CapDecor(Decor::Dot)), (prefs::tr("Edge glow"), Action::CapDecor(Decor::Edge))],
                         match s.capsule_decor {
                             Decor::None => 0,
                             Decor::Dot => 1,
@@ -897,14 +897,14 @@ impl Win {
                     ),
                 ];
                 if s.capsule_layout == Layout::Split && s.notch_scale < nacre_core::notch::glance::SPLIT_MIN_SCALE {
-                    rows.push(RowDef::Pick(prefs::tr("Visor kecil: modul tampil satu per satu"), prefs::tr("Besarkan").to_string(), Action::CapGrow));
+                    rows.push(RowDef::Pick(prefs::tr("Narrow Breeze Notch: modules show one at a time"), prefs::tr("Enlarge").to_string(), Action::CapGrow));
                 }
                 let on = s.capsule.on as usize;
                 for (i, it) in s.capsule.order.iter().enumerate() {
                     rows.push(RowDef::Order(prefs::tr(it.title()), i < on, i as u8, i < on && i > 0, i + 1 < on));
                 }
-                let at = groups.iter().position(|g| g.0 == Some(prefs::tr("Saat Visor diam"))).map_or(groups.len(), |i| i + 1);
-                groups.insert(at, (Some(prefs::tr("Modul Capsule")), rows));
+                let at = groups.iter().position(|g| g.0 == Some(prefs::tr("When Breeze Notch is idle"))).map_or(groups.len(), |i| i + 1);
+                groups.insert(at, (Some(prefs::tr("Capsule modules")), rows));
             }
         }
         if let Some(row) = screen_row(part, cur) {
@@ -921,7 +921,7 @@ impl Win {
                 _ => s.notch_reveal,
             };
             let row = RowDef::Seg(
-                prefs::tr("Kepekaan"),
+                prefs::tr("Sensitivity"),
                 Reveal::ALL.iter().map(|r| (prefs::tr(r.title()), Action::Reveal(part, *r))).collect(),
                 Reveal::ALL.iter().position(|r| *r == cur).unwrap_or(0),
             );
@@ -935,7 +935,7 @@ impl Win {
     fn page_rows(&self, page: u8) -> Vec<(Option<&'static str>, Vec<RowDef>)> {
         let s = prefs::get();
         let behaviors = |dock: bool| -> Vec<(&'static str, Action)> {
-            [(prefs::tr("Tetap"), Behavior::Fixed), (prefs::tr("Menimpa"), Behavior::Overlay), (prefs::tr("Pintar"), Behavior::Smart)]
+            [(prefs::tr("Fixed"), Behavior::Fixed), (prefs::tr("Overlay"), Behavior::Overlay), (prefs::tr("Smart"), Behavior::Smart)]
                 .into_iter()
                 .map(|(t, b)| (t, if dock { Action::Dock(b) } else { Action::Notch(b) }))
                 .collect()
@@ -947,27 +947,27 @@ impl Win {
         };
         match page {
             0 => vec![
-                (None, vec![RowDef::Seg(prefs::tr("Bahasa"), vec![("English", Action::Lang(Lang::En)), ("Vietnamese", Action::Lang(Lang::Vi))], match s.lang { Lang::En => 0, Lang::Vi => 1 })]),
+                (None, vec![RowDef::Seg(prefs::tr("Language"), vec![("English", Action::Lang(Lang::En)), ("Vietnamese", Action::Lang(Lang::Vi))], match s.lang { Lang::En => 0, Lang::Vi => 1 })]),
                 (
-                    Some(prefs::tr("Sistem")),
+                    Some(prefs::tr("System")),
                     vec![
-                        RowDef::Toggle(prefs::tr("Jalankan saat login Windows"), s.autostart, Action::Autostart),
-                        RowDef::Toggle(prefs::tr("Sembunyikan taskbar Windows"), s.takeover, Action::Takeover),
-                        RowDef::Toggle(prefs::tr("Menu Mulai BreezeOS"), s.start_menu, Action::StartMenu),
-                        RowDef::Toggle(prefs::tr("Sembunyikan ikon desktop saat BreezeOS berjalan"), s.hide_desktop_icons, Action::HideIcons),
-                        RowDef::Toggle(prefs::tr("Selalu di atas jendela layar penuh"), s.above_fullscreen, Action::AboveFull),
-                        RowDef::Toggle(prefs::tr("Pintasan cepat (Alt+` ganti jendela app)"), s.mac_shortcuts, Action::MacKeys),
+                        RowDef::Toggle(prefs::tr("Launch at Windows login"), s.autostart, Action::Autostart),
+                        RowDef::Toggle(prefs::tr("Hide the Windows taskbar"), s.takeover, Action::Takeover),
+                        RowDef::Toggle(prefs::tr("BreezeOS Start Menu"), s.start_menu, Action::StartMenu),
+                        RowDef::Toggle(prefs::tr("Hide desktop icons while BreezeOS runs"), s.hide_desktop_icons, Action::HideIcons),
+                        RowDef::Toggle(prefs::tr("Always on top of full-screen windows"), s.above_fullscreen, Action::AboveFull),
+                        RowDef::Toggle(prefs::tr("Quick shortcuts (Alt+` switches app windows)"), s.mac_shortcuts, Action::MacKeys),
                     ],
                 ),
                 (
-                    Some(prefs::tr("Jendela")),
+                    Some(prefs::tr("Windows")),
                     vec![
-                        RowDef::Toggle(prefs::tr("Animasi jendela (minimize, tutup, buka)"), s.anim, Action::Anim),
-                        RowDef::Toggle(prefs::tr("Bayangan halus di bawah jendela aktif"), s.win_shadow, Action::WinShadow),
+                        RowDef::Toggle(prefs::tr("Window animations (minimize, close, open)"), s.anim, Action::Anim),
+                        RowDef::Toggle(prefs::tr("Soft shadow under the active window"), s.win_shadow, Action::WinShadow),
                     ],
                 ),
                 (
-                    Some(prefs::tr("Tentang")),
+                    Some(prefs::tr("About")),
                     {
                         use crate::updater::Phase;
                         let ver: &'static str = match s.lang {
@@ -975,19 +975,19 @@ impl Win {
                             Lang::Vi => concat!("Phiên bản ", env!("CARGO_PKG_VERSION"), " \u{00B7} Truy cập sớm"),
                         };
                         let button = match crate::updater::phase() {
-                            Phase::Idle => prefs::tr("Periksa pembaruan").to_string(),
-                            Phase::Checking => prefs::tr("Memeriksa\u{2026}").to_string(),
-                            Phase::Latest => prefs::tr("Sudah terbaru").to_string(),
-                            Phase::Available(r) if r.setup_url.is_some() && r.sha256.is_some() => format!("{} {}", prefs::tr("Perbarui ke"), r.version),
-                            Phase::Available(r) => format!("{} {}", prefs::tr("Unduh"), r.version),
-                            Phase::Downloading(v) => format!("{} {v}\u{2026}", prefs::tr("Mengunduh")),
-                            Phase::Failed(e) => format!("{} \u{00B7} {e}", prefs::tr("Coba lagi")),
+                            Phase::Idle => prefs::tr("Check for updates").to_string(),
+                            Phase::Checking => prefs::tr("Checking…").to_string(),
+                            Phase::Latest => prefs::tr("Up to date").to_string(),
+                            Phase::Available(r) if r.setup_url.is_some() && r.sha256.is_some() => format!("{} {}", prefs::tr("Update to"), r.version),
+                            Phase::Available(r) => format!("{} {}", prefs::tr("Download"), r.version),
+                            Phase::Downloading(v) => format!("{} {v}\u{2026}", prefs::tr("Downloading")),
+                            Phase::Failed(e) => format!("{} \u{00B7} {e}", prefs::tr("Try again")),
                         };
                         vec![
                             RowDef::Pick(ver, button, Action::UpdateAct),
-                            RowDef::Toggle(prefs::tr("Periksa pembaruan otomatis"), s.update_check, Action::UpdateCheck),
-                            RowDef::Pick(prefs::tr("Catatan rilis"), prefs::tr("Buka").to_string(), Action::UpdateNotes),
-                            RowDef::Pick(prefs::tr("Dibuat oleh BreezeOS"), prefs::tr("Belikan aku kopi").to_string(), Action::Donate),
+                            RowDef::Toggle(prefs::tr("Check for updates automatically"), s.update_check, Action::UpdateCheck),
+                            RowDef::Pick(prefs::tr("Release notes"), prefs::tr("Open").to_string(), Action::UpdateNotes),
+                            RowDef::Pick(prefs::tr("Built by BreezeOS"), prefs::tr("Buy me a coffee").to_string(), Action::Donate),
                         ]
                     },
                 ),
@@ -996,79 +996,79 @@ impl Win {
                 (
                     None,
                     vec![
-                        RowDef::Toggle(prefs::tr("Aktifkan Deck"), s.dock_enabled, Action::DockOn),
-                        RowDef::Seg(prefs::tr("Perilaku"), behaviors(true), beh_idx(s.dock)),
-                        RowDef::Toggle(prefs::tr("Menu Mulai BreezeOS"), s.start_menu, Action::StartMenu),
-                        RowDef::Toggle(prefs::tr("Pratinjau jendela saat hover"), s.dock_preview, Action::DockPreview),
-                        RowDef::Seg(prefs::tr("Efek minimize"), vec![(prefs::tr("Funnel"), Action::MinEffect(0)), (prefs::tr("Skala"), Action::MinEffect(1))], s.min_effect as usize),
-                        RowDef::Toggle(prefs::tr("Ikon seragam (squircle)"), s.dock_plates, Action::DockPlates),
-                        RowDef::Toggle(prefs::tr("Tumpukan Unduhan"), s.downloads_stack, Action::DownloadsStack),
-                        RowDef::Toggle(prefs::tr("App terakhir dipakai"), s.recent_apps, Action::RecentApps),
+                        RowDef::Toggle(prefs::tr("Enable Breeze Dock"), s.dock_enabled, Action::DockOn),
+                        RowDef::Seg(prefs::tr("Behavior"), behaviors(true), beh_idx(s.dock)),
+                        RowDef::Toggle(prefs::tr("BreezeOS Start Menu"), s.start_menu, Action::StartMenu),
+                        RowDef::Toggle(prefs::tr("Window preview on hover"), s.dock_preview, Action::DockPreview),
+                        RowDef::Seg(prefs::tr("Minimize effect"), vec![(prefs::tr("Funnel"), Action::MinEffect(0)), (prefs::tr("Scale"), Action::MinEffect(1))], s.min_effect as usize),
+                        RowDef::Toggle(prefs::tr("Uniform icons (squircle)"), s.dock_plates, Action::DockPlates),
+                        RowDef::Toggle(prefs::tr("Downloads stack"), s.downloads_stack, Action::DownloadsStack),
+                        RowDef::Toggle(prefs::tr("Recent apps"), s.recent_apps, Action::RecentApps),
                     ],
                 ),
                 (
-                    Some(prefs::tr("Ukuran")),
+                    Some(prefs::tr("Size & Layout")),
                     vec![
-                        RowDef::Slider(prefs::tr("Ukuran ikon"), s.dock_size, 4),
-                        RowDef::Slider(prefs::tr("Jarak antar ikon"), s.dock_gap, 5),
-                        RowDef::Slider(prefs::tr("Zoom saat hover"), s.dock_zoom, 6),
-                        RowDef::Slider(prefs::tr("Jarak dari tepi bawah"), s.dock_margin, 7),
-                        RowDef::Slider(prefs::tr("Kebulatan sudut"), s.dock_round, 2),
+                        RowDef::Slider(prefs::tr("Icon size"), s.dock_size, 4),
+                        RowDef::Slider(prefs::tr("Icon spacing"), s.dock_gap, 5),
+                        RowDef::Slider(prefs::tr("Hover zoom"), s.dock_zoom, 6),
+                        RowDef::Slider(prefs::tr("Distance from bottom edge"), s.dock_margin, 7),
+                        RowDef::Slider(prefs::tr("Corner roundness"), s.dock_round, 2),
                     ],
                 ),
             ],
             2 => vec![(
                 None,
                 vec![
-                    RowDef::Toggle(prefs::tr("Aktifkan Visor"), s.notch_enabled, Action::NotchOn),
-                    RowDef::Seg(prefs::tr("Bentuk"), vec![(prefs::tr("Visor"), Action::NotchShape(false)), (prefs::tr("Capsule"), Action::NotchShape(true))], if s.notch_island { 1 } else { 0 }),
-                    RowDef::Seg(prefs::tr("Perilaku"), behaviors(false), beh_idx(s.notch)),
-                    RowDef::Slider(prefs::tr("Lebar Notch"), s.notch_scale, 12),
-                    RowDef::Slider(prefs::tr("Tinggi Notch"), s.notch_height, 14),
+                    RowDef::Toggle(prefs::tr("Enable Breeze Notch"), s.notch_enabled, Action::NotchOn),
+                    RowDef::Seg(prefs::tr("Shape"), vec![(prefs::tr("Breeze Notch"), Action::NotchShape(false)), (prefs::tr("Capsule"), Action::NotchShape(true))], if s.notch_island { 1 } else { 0 }),
+                    RowDef::Seg(prefs::tr("Behavior"), behaviors(false), beh_idx(s.notch)),
+                    RowDef::Slider(prefs::tr("Breeze Notch width"), s.notch_scale, 12),
+                    RowDef::Slider(prefs::tr("Breeze Notch height"), s.notch_height, 14),
                     RowDef::Seg(
-                        prefs::tr("Visualizer musik"),
+                        prefs::tr("Music visualizer"),
                         nacre_core::theme::VisStyle::ALL.iter().map(|v| (prefs::tr(v.title()), Action::Visualizer(*v))).collect(),
                         nacre_core::theme::VisStyle::ALL.iter().position(|v| *v == s.visualizer).unwrap_or(0),
                     ),
-                    RowDef::Slider(prefs::tr("Kebulatan sudut"), s.notch_round, 3),
+                    RowDef::Slider(prefs::tr("Corner roundness"), s.notch_round, 3),
                 ]
                 .into_iter()
-                .chain(s.notch_island.then(|| RowDef::Slider(prefs::tr("Jarak dari tepi atas"), s.island_gap, 13)))
-                .chain(std::iter::once(RowDef::Toggle(prefs::tr("Buka otomatis saat kursor di Visor"), s.notch_hover_open, Action::HoverOpen)))
+                .chain(s.notch_island.then(|| RowDef::Slider(prefs::tr("Distance from top edge"), s.island_gap, 13)))
+                .chain(std::iter::once(RowDef::Toggle(prefs::tr("Open when the cursor is on Breeze Notch"), s.notch_hover_open, Action::HoverOpen)))
                 .collect(),
             ), (
-                Some(prefs::tr("Saat Visor diam")),
+                Some(prefs::tr("When Breeze Notch is idle")),
                 {
                     let name = if s.greet_name.is_empty() { user_name() } else { s.greet_name.as_str().to_string() };
                     let hour = nacre_platform::time::local_now().hour;
                     let auto = nacre_core::notch::glance::greeting_text("", &name, hour, s.lang);
                     vec![
                         RowDef::Seg(
-                            prefs::tr("Tampilkan"),
-                            vec![(prefs::tr("Sapaan & info"), Action::NotchIdle(0)), (prefs::tr("Musik & lirik"), Action::NotchIdle(2)), (prefs::tr("Kosong"), Action::NotchIdle(1))],
+                            prefs::tr("Show"),
+                            vec![(prefs::tr("Greeting & info"), Action::NotchIdle(0)), (prefs::tr("Music & lyrics"), Action::NotchIdle(2)), (prefs::tr("Nothing"), Action::NotchIdle(1))],
                             match s.notch_idle {
                                 0 => 0,
                                 2 => 1,
                                 _ => 2,
                             },
                         ),
-                        RowDef::Text(prefs::tr("Nama panggilan"), s.greet_name.as_str().to_string(), user_name(), 0),
-                        RowDef::Text(prefs::tr("Teks sapaan"), s.greet_text.as_str().to_string(), auto, 1),
+                        RowDef::Text(prefs::tr("Nickname"), s.greet_name.as_str().to_string(), user_name(), 0),
+                        RowDef::Text(prefs::tr("Greeting text"), s.greet_text.as_str().to_string(), auto, 1),
                     ]
                 },
             ), (
                 Some(prefs::tr("Breeze Mascot")),
                 {
                     use nacre_core::notch::mascot::{interval_index, INTERVALS_MIN};
-                    let labels = ["1 mnt", "3 mnt", "5 mnt", "10 mnt", "15 mnt"];
+                    let labels = ["1 min", "3 min", "5 min", "10 min", "15 min"];
                     let mut rows = vec![RowDef::Toggle(
-                        prefs::tr("Tampilkan mascot di Visor"),
+                        prefs::tr("Show mascot in Breeze Notch"),
                         s.mascot_enabled,
                         Action::MascotOn,
                     )];
                     if s.mascot_enabled {
                         rows.push(RowDef::Seg(
-                            prefs::tr("Frekuensi muncul"),
+                            prefs::tr("Appearance interval"),
                             INTERVALS_MIN
                                 .iter()
                                 .zip(labels)
@@ -1077,34 +1077,34 @@ impl Win {
                             interval_index(s.mascot_interval),
                         ));
                         rows.push(RowDef::Pick(
-                            prefs::tr("Uji animasi mascot"),
-                            prefs::tr("Mainkan sekarang").to_string(),
+                            prefs::tr("Preview mascot animation"),
+                            prefs::tr("Play now").to_string(),
                             Action::MascotPreview,
                         ));
                     }
                     rows
                 },
             ), (
-                Some(prefs::tr("Lirik")),
+                Some(prefs::tr("Lyrics")),
                 vec![
-                    RowDef::Toggle(prefs::tr("Tampilkan lirik di Visor"), s.lyrics_compact, Action::LyricsCompact),
-                    RowDef::Toggle(prefs::tr("Cari lirik online (LRCLIB)"), s.lyrics_online, Action::LyricsOnline),
-                    RowDef::Pick(prefs::tr("Folder lirik (.lrc)"), prefs::tr("Buka").to_string(), Action::LyricsDir),
+                    RowDef::Toggle(prefs::tr("Show lyrics in Breeze Notch"), s.lyrics_compact, Action::LyricsCompact),
+                    RowDef::Toggle(prefs::tr("Look up lyrics online (LRCLIB)"), s.lyrics_online, Action::LyricsOnline),
+                    RowDef::Pick(prefs::tr("Lyrics folder (.lrc)"), prefs::tr("Open").to_string(), Action::LyricsDir),
                 ],
             ), (
-                Some(prefs::tr("Aktivitas")),
+                Some(prefs::tr("Activities")),
                 vec![
-                    RowDef::Toggle(prefs::tr("Tampilkan unduhan (Store, Steam, peramban)"), s.notch_downloads, Action::NotchDownloads),
-                    RowDef::Toggle(prefs::tr("Kirim ke HP lewat QR (Wi-Fi yang sama)"), s.notch_send, Action::NotchSend),
+                    RowDef::Toggle(prefs::tr("Show downloads (Store, Steam, browsers)"), s.notch_downloads, Action::NotchDownloads),
+                    RowDef::Toggle(prefs::tr("Send to phone via QR (same Wi-Fi)"), s.notch_send, Action::NotchSend),
                 ],
             ), (
-                Some(prefs::tr("Pill & Konteks")),
+                Some(prefs::tr("Pills & Context")),
                 vec![
-                    RowDef::Toggle(prefs::tr("Notifikasi Windows di Visor"), s.win_notifications, Action::WinNotifications),
-                    RowDef::Toggle(prefs::tr("Pengingat tugas"), s.pill_reminders, Action::PillReminders),
-                    RowDef::Toggle(prefs::tr("Shortcut Ctrl+Alt+N untuk menambah tugas"), s.todo_hotkey, Action::TodoHotkey),
-                    RowDef::Toggle(prefs::tr("Perangkat Bluetooth & flashdisk tersambung"), s.pill_devices, Action::PillDevices),
-                    RowDef::Toggle(prefs::tr("Aurora warna album saat musik main"), s.notch_glow, Action::NotchGlow),
+                    RowDef::Toggle(prefs::tr("Windows notifications in Breeze Notch"), s.win_notifications, Action::WinNotifications),
+                    RowDef::Toggle(prefs::tr("Task reminders"), s.pill_reminders, Action::PillReminders),
+                    RowDef::Toggle(prefs::tr("Ctrl+Alt+N shortcut to add a task"), s.todo_hotkey, Action::TodoHotkey),
+                    RowDef::Toggle(prefs::tr("Bluetooth devices & USB drives connecting"), s.pill_devices, Action::PillDevices),
+                    RowDef::Toggle(prefs::tr("Album-colour aurora while music plays"), s.notch_glow, Action::NotchGlow),
                 ],
             )],
             3 => {
@@ -1121,25 +1121,25 @@ impl Win {
                 vec![(
                     None,
                     vec![
-                        RowDef::Toggle(prefs::tr("Aktifkan Rail"), s.menubar, Action::MenuBarOn),
+                        RowDef::Toggle(prefs::tr("Enable Breeze Bar"), s.menubar, Action::MenuBarOn),
                         RowDef::Seg(
-                            prefs::tr("Perilaku"),
-                            [(prefs::tr("Tetap"), Behavior::Fixed), (prefs::tr("Menimpa"), Behavior::Overlay), (prefs::tr("Pintar"), Behavior::Smart)]
+                            prefs::tr("Behavior"),
+                            [(prefs::tr("Fixed"), Behavior::Fixed), (prefs::tr("Overlay"), Behavior::Overlay), (prefs::tr("Smart"), Behavior::Smart)]
                                 .into_iter()
                                 .map(|(t, b)| (t, Action::Rail(b)))
                                 .collect(),
                             beh_idx(s.rail),
                         ),
-                        RowDef::Slider(prefs::tr("Ukuran Rail"), s.rail_scale, 15),
+                        RowDef::Slider(prefs::tr("Breeze Bar size"), s.rail_scale, 15),
                         RowDef::Seg(
-                            prefs::tr("Latar Rail"),
-                            vec![(prefs::tr("Transparan"), Action::BarStyle(0)), (prefs::tr("Terang"), Action::BarStyle(1)), (prefs::tr("Gelap"), Action::BarStyle(2)), (prefs::tr("Material"), Action::BarStyle(3))],
+                            prefs::tr("Breeze Bar background"),
+                            vec![(prefs::tr("Transparent"), Action::BarStyle(0)), (prefs::tr("Light"), Action::BarStyle(1)), (prefs::tr("Dark"), Action::BarStyle(2)), (prefs::tr("Material"), Action::BarStyle(3))],
                             cur,
                         ),
-                        RowDef::Toggle(prefs::tr("Jam 24 jam"), s.clock_24h, Action::Clock24),
+                        RowDef::Toggle(prefs::tr("24-hour clock"), s.clock_24h, Action::Clock24),
                         RowDef::Seg(
-                            prefs::tr("Persentase baterai"),
-                            vec![(prefs::tr("Di dalam"), Action::BatteryPct(1)), (prefs::tr("Di luar"), Action::BatteryPct(2)), (prefs::tr("Sembunyi"), Action::BatteryPct(0))],
+                            prefs::tr("Battery percentage"),
+                            vec![(prefs::tr("Inside"), Action::BatteryPct(1)), (prefs::tr("Outside"), Action::BatteryPct(2)), (prefs::tr("Hidden"), Action::BatteryPct(0))],
                             match s.battery_pct {
                                 1 => 0,
                                 2 => 1,
@@ -1148,16 +1148,16 @@ impl Win {
                         ),
                     ],
                 ), (
-                    Some(prefs::tr("Logo Rail")),
+                    Some(prefs::tr("Breeze Bar logo")),
                     {
                         let custom = crate::menulogo::path().is_some();
                         let mut rows = vec![RowDef::Pick(
-                            prefs::tr("Logo Rail"),
-                            prefs::tr(if custom { "Gambar sendiri" } else { "Lingkaran bawaan" }).to_string(),
+                            prefs::tr("Breeze Bar logo"),
+                            prefs::tr(if custom { "Your own image" } else { "BreezeOS logo" }).to_string(),
                             Action::MenuLogoPick,
                         )];
                         if custom {
-                            rows.push(RowDef::Pick(prefs::tr("Logo kustom"), prefs::tr("Kembalikan bawaan").to_string(), Action::MenuLogoReset));
+                            rows.push(RowDef::Pick(prefs::tr("Custom logo"), prefs::tr("Restore default").to_string(), Action::MenuLogoReset));
                         }
                         rows
                     },
@@ -1171,7 +1171,7 @@ impl Win {
                     Theme::Dark => 2,
                 };
                 let mat_idx = |m: Material| Material::ALL.iter().position(|x| *x == m).unwrap_or(0);
-                let mat_opts = |dock: bool| vec![(prefs::tr("Blur"), Action::Material(dock, Material::Blur)), (prefs::tr("Crystal"), Action::Material(dock, Material::Glass)), (prefs::tr("Hitam buram"), Action::Material(dock, Material::Black))];
+                let mat_opts = |dock: bool| vec![(prefs::tr("Blur"), Action::Material(dock, Material::Blur)), (prefs::tr("Crystal"), Action::Material(dock, Material::Glass)), (prefs::tr("Black blur"), Action::Material(dock, Material::Black))];
                 let ist = match s.icon_style {
                     IconStyle::Default => 0,
                     IconStyle::Dark => 1,
@@ -1180,14 +1180,14 @@ impl Win {
                 };
                 let accent_idx = if s.accent_rgb.is_some() { nacre_core::settings::ACCENTS.len() + 1 } else if s.accent == nacre_core::settings::ACCENT_MULTI { 0 } else { s.accent as usize + 1 };
                 let mut theme = vec![
-                    RowDef::Swatches(prefs::tr("Warna"), accent_idx),
+                    RowDef::Swatches(prefs::tr("colour"), accent_idx),
                     RowDef::Thumbs(
-                        prefs::tr("Gaya ikon & widget"),
+                        prefs::tr("Icon & widget style"),
                         vec![
-                            (prefs::tr("Bawaan"), Thumb::Icon(IconStyle::Default), Action::IconStyle(0)),
-                            (prefs::tr("Gelap"), Thumb::Icon(IconStyle::Dark), Action::IconStyle(1)),
-                            (prefs::tr("Bening"), Thumb::Icon(IconStyle::Clear), Action::IconStyle(2)),
-                            (prefs::tr("Berwarna"), Thumb::Icon(IconStyle::Tinted), Action::IconStyle(3)),
+                            (prefs::tr("Default"), Thumb::Icon(IconStyle::Default), Action::IconStyle(0)),
+                            (prefs::tr("Dark"), Thumb::Icon(IconStyle::Dark), Action::IconStyle(1)),
+                            (prefs::tr("Clear"), Thumb::Icon(IconStyle::Clear), Action::IconStyle(2)),
+                            (prefs::tr("Tinted"), Thumb::Icon(IconStyle::Tinted), Action::IconStyle(3)),
                         ],
                         ist,
                     ),
@@ -1198,16 +1198,16 @@ impl Win {
                         2 => 1,
                         _ => 2,
                     };
-                    theme.push(RowDef::Radios(vec![(prefs::tr("Terang"), Action::IconVariant(1)), (prefs::tr("Gelap"), Action::IconVariant(2)), (prefs::tr("Otomatis"), Action::IconVariant(0))], v));
+                    theme.push(RowDef::Radios(vec![(prefs::tr("Light"), Action::IconVariant(1)), (prefs::tr("Dark"), Action::IconVariant(2)), (prefs::tr("Automatic"), Action::IconVariant(0))], v));
                 }
                 if s.icon_style == IconStyle::Tinted {
                     theme.push(RowDef::Seg(
-                        prefs::tr("Warna tint"),
-                        vec![(prefs::tr("Biru"), Action::IconTint(0)), (prefs::tr("Ungu"), Action::IconTint(1)), (prefs::tr("Merah Muda"), Action::IconTint(2)), (prefs::tr("Oranye"), Action::IconTint(3)), (prefs::tr("Hijau"), Action::IconTint(4))],
+                        prefs::tr("Tint color"),
+                        vec![(prefs::tr("Blue"), Action::IconTint(0)), (prefs::tr("Purple"), Action::IconTint(1)), (prefs::tr("Pink"), Action::IconTint(2)), (prefs::tr("Orange"), Action::IconTint(3)), (prefs::tr("Green"), Action::IconTint(4))],
                         s.icon_tint as usize,
                     ));
                 }
-                theme.push(RowDef::Toggle(prefs::tr("Paket ikon (folder iconpack)"), s.icon_pack, Action::IconPack));
+                theme.push(RowDef::Toggle(prefs::tr("Icon pack (iconpack folder)"), s.icon_pack, Action::IconPack));
                 let scale_idx = match s.ui_scale {
                     0..=112 => 0,
                     113..=137 => 1,
@@ -1215,17 +1215,17 @@ impl Win {
                 };
                 let mut glass_rows = vec![
                     RowDef::Seg(prefs::tr("Material"), mat_opts(true), mat_idx(s.dock_material)),
-                    RowDef::Seg(prefs::tr("Material Visor"), mat_opts(false), mat_idx(s.notch_material)),
-                    RowDef::Slider(prefs::tr("Tingkat blur"), s.blur, 0),
-                    RowDef::Slider(prefs::tr("Transparansi"), s.transparency, 1),
-                    RowDef::Toggle(prefs::tr("Refraksi tepi kaca (Deck)"), s.refraction, Action::Refraction),
+                    RowDef::Seg(prefs::tr("Breeze Notch material"), mat_opts(false), mat_idx(s.notch_material)),
+                    RowDef::Slider(prefs::tr("Blur level"), s.blur, 0),
+                    RowDef::Slider(prefs::tr("Transparency"), s.transparency, 1),
+                    RowDef::Toggle(prefs::tr("Real Liquid Glass"), s.refraction, Action::Refraction),
                 ];
                 {
                     let c = sys::conditions();
                     if !c.transparency {
-                        glass_rows.insert(0, RowDef::Pick(prefs::tr("Efek transparansi Windows mati, Deck tampil solid"), prefs::tr("Nyalakan").to_string(), Action::WinColors));
+                        glass_rows.insert(0, RowDef::Pick(prefs::tr("Windows transparency effects are off, so Breeze Dock looks solid"), prefs::tr("Turn on").to_string(), Action::WinColors));
                     } else if c.battery_saver {
-                        glass_rows.insert(0, RowDef::Pick(prefs::tr("Penghemat baterai aktif, Deck tampil solid"), prefs::tr("Buka").to_string(), Action::WinPower));
+                        glass_rows.insert(0, RowDef::Pick(prefs::tr("Battery saver is on, so Breeze Dock looks solid"), prefs::tr("Open").to_string(), Action::WinPower));
                     }
                 }
                 vec![
@@ -1240,7 +1240,7 @@ impl Win {
                     (
                         None,
                         vec![RowDef::Seg(
-                            prefs::tr("Skala antarmuka"),
+                            prefs::tr("Interface scale"),
                             vec![("100%", Action::UiScale(100)), ("125%", Action::UiScale(125)), ("150%", Action::UiScale(150))],
                             scale_idx,
                         )],
@@ -1248,36 +1248,36 @@ impl Win {
                     (
                         None,
                         vec![RowDef::Thumbs(
-                            prefs::tr("Tampilan"),
+                            prefs::tr("Appearance"),
                             vec![
-                                (prefs::tr("Otomatis"), Thumb::Appear(0), Action::Theme(Theme::Auto)),
-                                (prefs::tr("Terang"), Thumb::Appear(1), Action::Theme(Theme::Light)),
-                                (prefs::tr("Gelap"), Thumb::Appear(2), Action::Theme(Theme::Dark)),
+                                (prefs::tr("Automatic"), Thumb::Appear(0), Action::Theme(Theme::Auto)),
+                                (prefs::tr("Light"), Thumb::Appear(1), Action::Theme(Theme::Light)),
+                                (prefs::tr("Dark"), Thumb::Appear(2), Action::Theme(Theme::Dark)),
                             ],
                             theme_idx,
                         )],
                     ),
-                    (Some(prefs::tr("Tema")), theme),
-                    (Some(prefs::tr("Kaca")), glass_rows),
-                    (Some(prefs::tr("Huruf dan gerak")), {
+                    (Some(prefs::tr("Theme")), theme),
+                    (Some(prefs::tr("Glass")), glass_rows),
+                    (Some(prefs::tr("Text and motion")), {
                         use nacre_core::theme::FontChoice;
                         let mut rows = vec![
                             RowDef::Seg(prefs::tr("Font"), FontChoice::ALL.iter().map(|f| (f.title(), Action::Font(*f))).collect(), FontChoice::ALL.iter().position(|f| *f == s.font).unwrap_or(0)),
-                            RowDef::Toggle(prefs::tr("Kurangi gerakan"), s.reduce_motion, Action::ReduceMotion),
+                            RowDef::Toggle(prefs::tr("Reduce motion"), s.reduce_motion, Action::ReduceMotion),
                         ];
                         if s.font != prefs::launch_font() {
-                            rows.insert(1, RowDef::Pick(prefs::tr("Font baru berlaku setelah BreezeOS dibuka ulang"), prefs::tr("Buka ulang").to_string(), Action::Relaunch));
+                            rows.insert(1, RowDef::Pick(prefs::tr("The new font applies after BreezeOS restarts"), prefs::tr("Restart").to_string(), Action::Relaunch));
                         }
                         rows
                     }),
-                    (Some(prefs::tr("Tema komunitas")), {
+                    (Some(prefs::tr("Community themes")), {
                         let mut rows: Vec<RowDef> = crate::themes::list()
                             .iter()
                             .enumerate()
                             .map(|(i, t)| {
                                 let (detail, state) = match &t.status {
-                                    crate::themes::Status::Valid => (if t.author.is_empty() { String::new() } else { format!("{} {}", prefs::tr("oleh"), t.author) }, 0u8),
-                                    crate::themes::Status::Partial(n) => (format!("{n} {}", prefs::tr("kunci diabaikan")), 1),
+                                    crate::themes::Status::Valid => (if t.author.is_empty() { String::new() } else { format!("{} {}", prefs::tr("by"), t.author) }, 0u8),
+                                    crate::themes::Status::Partial(n) => (format!("{n} {}", prefs::tr("keys ignored")), 1),
                                     crate::themes::Status::Rejected(r) => (prefs::tr(r.reason()).to_string(), 2),
                                 };
                                 RowDef::Theme(t.name.clone(), detail, state, (state < 2).then_some(Action::ThemeUse(i as u8)))
@@ -1287,12 +1287,12 @@ impl Win {
                             rows.insert(0, RowDef::Theme(name, prefs::tr(why.reason()).to_string(), 2, None));
                         }
                         if rows.is_empty() {
-                            rows.push(RowDef::Pick(prefs::tr("Belum ada tema"), prefs::tr("Buka folder").to_string(), Action::ThemeFolder));
+                            rows.push(RowDef::Pick(prefs::tr("No themes yet"), prefs::tr("Open folder").to_string(), Action::ThemeFolder));
                         } else {
-                            rows.push(RowDef::Pick(prefs::tr("Folder tema"), prefs::tr("Buka folder").to_string(), Action::ThemeFolder));
+                            rows.push(RowDef::Pick(prefs::tr("Theme folder"), prefs::tr("Open folder").to_string(), Action::ThemeFolder));
                         }
-                        rows.push(RowDef::Pick(prefs::tr("Impor tema (.breezetheme)"), prefs::tr("Pilih berkas").to_string(), Action::ThemeImport));
-                        rows.push(RowDef::Pick(prefs::tr("Bagikan tampilanku sebagai tema"), prefs::tr("Ekspor").to_string(), Action::ThemeExport));
+                        rows.push(RowDef::Pick(prefs::tr("Import theme (.breezetheme)"), prefs::tr("Choose file").to_string(), Action::ThemeImport));
+                        rows.push(RowDef::Pick(prefs::tr("Share my look as a theme"), prefs::tr("Export").to_string(), Action::ThemeExport));
                         rows
                     }),
                 ]
@@ -1301,60 +1301,60 @@ impl Win {
                 (
                     None,
                     vec![
-                        RowDef::Toggle(prefs::tr("Aktifkan Scene"), s.stage, Action::StageOn),
-                        RowDef::Toggle(prefs::tr("Ganti Alt+Tab dengan pengalih BreezeOS"), s.switcher, Action::SwitcherOn),
-                        RowDef::Toggle(prefs::tr("Klik wallpaper menyimpan semua jendela"), s.stage_desktop_click, Action::StageFlag(1)),
-                        RowDef::Toggle(prefs::tr("Judul jendela saat hover"), s.stage_titles, Action::StageFlag(3)),
-                        RowDef::Toggle(prefs::tr("Jeda media app di latar"), s.stage_media, Action::StageFlag(2)),
+                        RowDef::Toggle(prefs::tr("Enable Scene"), s.stage, Action::StageOn),
+                        RowDef::Toggle(prefs::tr("Replace Alt+Tab with the BreezeOS switcher"), s.switcher, Action::SwitcherOn),
+                        RowDef::Toggle(prefs::tr("Click wallpaper to hide all windows"), s.stage_desktop_click, Action::StageFlag(1)),
+                        RowDef::Toggle(prefs::tr("Show window title on hover"), s.stage_titles, Action::StageFlag(3)),
+                        RowDef::Toggle(prefs::tr("Pause media of background apps"), s.stage_media, Action::StageFlag(2)),
                     ],
                 ),
                 (
-                    Some(prefs::tr("Daftar jendela")),
+                    Some(prefs::tr("Window list")),
                     vec![
-                        RowDef::Seg(prefs::tr("Posisi daftar jendela"), vec![(prefs::tr("Kiri"), Action::StageRight(false)), (prefs::tr("Kanan"), Action::StageRight(true))], if s.stage_right { 1 } else { 0 }),
+                        RowDef::Seg(prefs::tr("Window list position"), vec![(prefs::tr("Left"), Action::StageRight(false)), (prefs::tr("Right"), Action::StageRight(true))], if s.stage_right { 1 } else { 0 }),
                         RowDef::Seg(
-                            prefs::tr("Ikon desktop"),
-                            vec![(prefs::tr("Sembunyi"), Action::StageIcons(0)), (prefs::tr("Otomatis"), Action::StageIcons(1)), (prefs::tr("Tampil"), Action::StageIcons(2))],
+                            prefs::tr("Desktop icons"),
+                            vec![(prefs::tr("Hidden"), Action::StageIcons(0)), (prefs::tr("Automatic"), Action::StageIcons(1)), (prefs::tr("Shown"), Action::StageIcons(2))],
                             s.stage_icons as usize,
                         ),
-                        RowDef::Slider(prefs::tr("Ukuran kartu"), s.stage_size, 8),
-                        RowDef::Slider(prefs::tr("Jarak antar kartu"), s.stage_gap, 9),
-                        RowDef::Slider(prefs::tr("Jumlah kartu"), s.stage_count, 10),
-                        RowDef::Slider(prefs::tr("Kecepatan animasi"), s.stage_speed, 11),
+                        RowDef::Slider(prefs::tr("Card size"), s.stage_size, 8),
+                        RowDef::Slider(prefs::tr("Card spacing"), s.stage_gap, 9),
+                        RowDef::Slider(prefs::tr("Number of cards"), s.stage_count, 10),
+                        RowDef::Slider(prefs::tr("Animation speed"), s.stage_speed, 11),
                     ],
                 ),
             ],
             6 => {
-                let names = ["Kiri atas", "Kanan atas", "Kiri bawah", "Kanan bawah"];
+                let names = ["Top left", "Top right", "Bottom left", "Bottom right"];
                 vec![(None, names.iter().enumerate().map(|(i, nm)| RowDef::Pick(prefs::tr(nm), prefs::tr(hot_label(s.hot[i])).to_string(), Action::HotCycle(i))).collect())]
             }
             8 => vec![(
                 None,
                 vec![
-                    RowDef::Seg(prefs::tr("Material widget"), vec![(prefs::tr("Original"), Action::WidgetStyle(0)), (prefs::tr("Crystal"), Action::WidgetStyle(1))], s.widget_style.min(1) as usize),
-                    RowDef::Pick(prefs::tr("Widget desktop"), prefs::tr("Tambah widget").to_string(), Action::WidgetGallery),
+                    RowDef::Seg(prefs::tr("Widget material"), vec![(prefs::tr("Original"), Action::WidgetStyle(0)), (prefs::tr("Crystal"), Action::WidgetStyle(1))], s.widget_style.min(1) as usize),
+                    RowDef::Pick(prefs::tr("Desktop widgets"), prefs::tr("Add widgets").to_string(), Action::WidgetGallery),
                 ],
             )],
             9 => vec![
                 (
                     None,
                     vec![
-                        RowDef::Toggle(prefs::tr("Aktifkan Breeze Start"), s.start_menu, Action::StartMenu),
-                        RowDef::Toggle(prefs::tr("Buka dengan tombol Win"), s.start_win_key, Action::StartWinKey),
+                        RowDef::Toggle(prefs::tr("Enable Breeze Start"), s.start_menu, Action::StartMenu),
+                        RowDef::Toggle(prefs::tr("Open with Windows key"), s.start_win_key, Action::StartWinKey),
                         RowDef::Seg(
-                            prefs::tr("Posisi horizontal"),
-                            vec![(prefs::tr("Tengah"), Action::StartAlign(0)), (prefs::tr("Ikuti tombol Start"), Action::StartAlign(1))],
+                            prefs::tr("Horizontal alignment"),
+                            vec![(prefs::tr("Center"), Action::StartAlign(0)), (prefs::tr("Align to Start button"), Action::StartAlign(1))],
                             s.start_align.min(1) as usize,
                         ),
-                        RowDef::Pick(prefs::tr("Uji Breeze Start"), prefs::tr("Buka sekarang").to_string(), Action::StartPreview),
+                        RowDef::Pick(prefs::tr("Preview Breeze Start"), prefs::tr("Open now").to_string(), Action::StartPreview),
                     ],
                 ),
                 (
-                    Some(prefs::tr("Ukuran")),
+                    Some(prefs::tr("Size & Layout")),
                     vec![
-                        RowDef::Slider(prefs::tr("Kecepatan animasi"), s.start_speed, 16),
-                        RowDef::Slider(prefs::tr("Ukuran menu"), s.start_scale, 17),
-                        RowDef::Slider(prefs::tr("Jarak di atas Deck"), s.start_gap, 18),
+                        RowDef::Slider(prefs::tr("Animation speed"), s.start_speed, 16),
+                        RowDef::Slider(prefs::tr("Menu size"), s.start_scale, 17),
+                        RowDef::Slider(prefs::tr("Gap above Breeze Dock"), s.start_gap, 18),
                     ],
                 ),
             ],
@@ -1363,23 +1363,23 @@ impl Win {
                     None,
                     vec![
                         RowDef::Seg(
-                            prefs::tr("Gaya tampilan"),
+                            prefs::tr("Display style"),
                             vec![
-                                (prefs::tr("Mode layar penuh"), Action::AppsFullscreen(true)),
-                                (prefs::tr("Jendela ringkas"), Action::AppsFullscreen(false)),
+                                (prefs::tr("Fullscreen"), Action::AppsFullscreen(true)),
+                                (prefs::tr("Compact window"), Action::AppsFullscreen(false)),
                             ],
                             if s.apps_fullscreen { 0 } else { 1 },
                         ),
-                        RowDef::Pick(prefs::tr("Uji Breeze Apps"), prefs::tr("Buka sekarang").to_string(), Action::AppsPreview),
+                        RowDef::Pick(prefs::tr("Preview Breeze Apps"), prefs::tr("Open now").to_string(), Action::AppsPreview),
                     ],
                 )];
                 if s.apps_fullscreen {
                     groups.push((
-                        Some(prefs::tr("Ukuran")),
+                        Some(prefs::tr("Size & Layout")),
                         vec![
-                            RowDef::Slider(prefs::tr("Kecepatan animasi"), s.apps_speed, 28),
-                            RowDef::Slider(prefs::tr("Ukuran ikon"), s.apps_icon_size, 29),
-                            RowDef::Slider(prefs::tr("Redup latar"), s.apps_dim, 30),
+                            RowDef::Slider(prefs::tr("Animation speed"), s.apps_speed, 28),
+                            RowDef::Slider(prefs::tr("Icon size"), s.apps_icon_size, 29),
+                            RowDef::Slider(prefs::tr("Backdrop dim"), s.apps_dim, 30),
                         ],
                     ));
                 }
@@ -1389,12 +1389,12 @@ impl Win {
                 None,
                 vec![
                     RowDef::Shortcut(
-                        prefs::tr("Pintasan Quick Search"),
+                        prefs::tr("BreezeSearch shortcut"),
                         s.search_hotkey.label(),
                         self.rec_hotkey,
                         s.search_hotkey != nacre_core::settings::Hotkey::WIN_F,
                     ),
-                    RowDef::Toggle(prefs::tr("Riwayat Papan Klip di Quick Search"), s.clipboard_history, Action::ClipHistory),
+                    RowDef::Toggle(prefs::tr("Clipboard history in BreezeSearch"), s.clipboard_history, Action::ClipHistory),
                 ],
             )],
         }
@@ -1424,7 +1424,7 @@ impl Win {
         self.rect(c, fx, fy, fw, fh, 9.0 * d, col(look.fg, if self.search_focus { 36 } else { 22 }));
         self.glyph_icon(c, "\u{E721}", fx + 15.0 * d, fy + fh / 2.0, 11.0, look.fg);
         let (shown, op) = if self.search.is_empty() && !self.search_focus {
-            (prefs::tr("Cari").to_string(), 0.45)
+            (prefs::tr("Search").to_string(), 0.45)
         } else {
             (format!("{}{}", self.search, if self.search_focus { "|" } else { "" }), 0.95)
         };
@@ -1437,20 +1437,20 @@ impl Win {
         let initial: String = user.chars().take(1).collect::<String>().to_uppercase();
         self.text(c, &initial, px0 + av / 2.0, py0 + (av - 20.0 * d) / 2.0, 15.0, 600, [255, 255, 255], 1.0, 1);
         self.text(c, &user, px0 + av + 10.0 * d, py0 + 2.0 * d, 13.5, 600, look.fg, 0.95, 0);
-        self.text(c, prefs::tr("Akun Windows"), px0 + av + 10.0 * d, py0 + 20.0 * d, 11.0, 400, look.fg, 0.6, 0);
+        self.text(c, prefs::tr("Windows Account"), px0 + av + 10.0 * d, py0 + 20.0 * d, 11.0, 400, look.fg, 0.6, 0);
 
         let pages: [(&'static str, &'static str, [u8; 3], u8); 11] = [
-            (prefs::tr("Umum"), "\u{E713}", [142, 142, 147], 0),
-            (prefs::tr("Deck"), "\u{E7C4}", [10, 132, 255], 1),
+            (prefs::tr("General"), "\u{E713}", [142, 142, 147], 0),
+            (prefs::tr("Breeze Dock"), "\u{E7C4}", [10, 132, 255], 1),
             (prefs::tr("Breeze Start"), "\u{E8A9}", [94, 92, 230], 9),
             (prefs::tr("Breeze Apps"), "\u{E80A}", [48, 176, 199], 10),
-            (prefs::tr("Visor"), "\u{E7F4}", [58, 58, 60], 2),
-            (prefs::tr("Rail"), "\u{E700}", [90, 200, 250], 3),
-            (prefs::tr("Tampilan"), "\u{E790}", [88, 86, 214], 4),
-            (prefs::tr("Scene"), "\u{E8A0}", [48, 209, 88], 5),
+            (prefs::tr("Breeze Notch"), "\u{E7F4}", [58, 58, 60], 2),
+            (prefs::tr("Breeze Bar"), "\u{E700}", [90, 200, 250], 3),
+            (prefs::tr("Appearance"), "\u{E790}", [88, 86, 214], 4),
+            (prefs::tr("Breeze Scene"), "\u{E8A0}", [48, 209, 88], 5),
             (prefs::tr("Screen Corners"), "\u{E73F}", [175, 82, 222], 6),
-            (prefs::tr("Quick Search"), "\u{E721}", [255, 149, 10], 7),
-            (prefs::tr("Widget"), "\u{E737}", [0, 122, 255], 8),
+            (prefs::tr("BreezeSearch"), "\u{E721}", [255, 149, 10], 7),
+            (prefs::tr("Widgets"), "\u{E737}", [0, 122, 255], 8),
         ];
         let mut sy = 140.0 * d;
         self.side.clear();
@@ -1515,10 +1515,10 @@ impl Win {
         }
         let (kx, kw) = (20.0 * d, (SIDEBAR_W - 40.0) * d);
         let ky = (H - 84.0) * d;
-        self.text(c, prefs::tr("Dibuat oleh BreezeOS"), kx + kw / 2.0, ky, 11.0, 500, look.fg, 0.55, 1);
+        self.text(c, prefs::tr("Built by BreezeOS"), kx + kw / 2.0, ky, 11.0, 500, look.fg, 0.55, 1);
         let (kby, kbh) = (ky + 22.0 * d, 32.0 * d);
         self.rect(c, kx, kby, kw, kbh, kbh / 2.0, col([255, 159, 10], 255));
-        self.text(c, prefs::tr("Belikan aku kopi"), kx + kw / 2.0, kby + (kbh - 17.0 * d) / 2.0, 13.0, 600, [255, 255, 255], 1.0, 1);
+        self.text(c, prefs::tr("Buy me a coffee"), kx + kw / 2.0, kby + (kbh - 17.0 * d) / 2.0, 13.0, 600, [255, 255, 255], 1.0, 1);
         self.region_fixed(kx, kby, kw, kbh, Action::Donate);
 
         let (bx, by, bw, bh) = (CONTENT_X * d, 11.0 * d, 64.0 * d, 28.0 * d);
@@ -1685,13 +1685,13 @@ impl Win {
 fn hot_label(a: nacre_core::settings::HotAction) -> &'static str {
     use nacre_core::settings::HotAction::*;
     match a {
-        None => "Tidak ada",
+        None => "None",
         Mission => "Overview",
         Launchpad => "Apps",
-        Desktop => "Tampilkan Desktop",
-        Stage => "Scene",
-        Notifications => "Pusat Notifikasi",
-        Lock => "Kunci Layar",
+        Desktop => "Show Desktop",
+        Stage => "Breeze Scene",
+        Notifications => "Notification Center",
+        Lock => "Lock Screen",
     }
 }
 
@@ -1958,7 +1958,7 @@ unsafe extern "system" fn proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> 
                 Some(Action::TodoHotkey) => prefs::update(|s| s.todo_hotkey = !s.todo_hotkey),
                 Some(Action::MenuLogoPick) => {
                     let _ = SetWindowPos(hwnd, Some(HWND_NOTOPMOST), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
-                    let picked = nacre_platform::pick::open_file(prefs::tr("Pilih gambar"), &[(prefs::tr("Gambar logo"), "*.png;*.jpg;*.jpeg;*.bmp;*.ico;*.gif;*.webp;*.tif;*.tiff")]);
+                    let picked = nacre_platform::pick::open_file(prefs::tr("Choose image"), &[(prefs::tr("Logo image"), "*.png;*.jpg;*.jpeg;*.bmp;*.ico;*.gif;*.webp;*.tif;*.tiff")]);
                     let _ = SetWindowPos(hwnd, Some(HWND_TOPMOST), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
                     if let Some(p) = picked {
                         if crate::menulogo::set(&p) {
@@ -2043,7 +2043,7 @@ unsafe extern "system" fn proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> 
                 Some(Action::ThemeUse(i)) => crate::themes::apply(i as usize),
                 Some(Action::ThemeFolder) => nacre_platform::launch::open(&crate::themes::dir().to_string_lossy()),
                 Some(Action::ThemeImport) => {
-                    if let Some(path) = nacre_platform::pick::open_file(prefs::tr("Impor tema"), &[(prefs::tr("Tema BreezeOS"), "*.breezetheme;*.abratheme")]) {
+                    if let Some(path) = nacre_platform::pick::open_file(prefs::tr("Import theme"), &[(prefs::tr("BreezeOS theme"), "*.breezetheme;*.abratheme")]) {
                         crate::themes::import(std::path::Path::new(&path));
                         with_win(|w| w.render());
                     }

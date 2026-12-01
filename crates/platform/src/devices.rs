@@ -78,7 +78,7 @@ pub fn watch_bluetooth(report: impl Fn(String, bool) + Send + Sync + 'static) ->
             list.push(w);
         }
     }
-    crate::log::line("perangkat", &format!("pemantau Bluetooth aktif: {}", list.len()));
+    crate::log::line("Devices", &format!("pemantau Bluetooth aktif: {}", list.len()));
     Watchers { list }
 }
 

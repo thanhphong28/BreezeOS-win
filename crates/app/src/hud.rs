@@ -382,7 +382,7 @@ impl Hud {
                 let n = audio::output_name();
                 if n.is_empty() { crate::prefs::tr("Volume").to_string() } else { n }
             }
-            Kind::Brightness => crate::prefs::tr("Layar").to_string(),
+            Kind::Brightness => crate::prefs::tr("Display").to_string(),
         };
         if t == self.bars[i].title_text {
             return;

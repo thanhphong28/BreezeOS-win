@@ -212,7 +212,7 @@ pub fn init(host: &Host) -> windows_core::Result<()> {
                 with_fx(|fx| fx.update_shadow(fg, true));
             }
         }
-        log::line("fx", "siap");
+        log::line("fx", "Ready");
     }
     Ok(())
 }
@@ -498,7 +498,7 @@ impl Fx {
                 }
             }
             self.sprite = Some(sprite);
-            log::line("fx", &format!("animasi {} ({ms} ms) dari {a:?} ke {b:?}", match kind { Kind::Minimize => "minimize", Kind::Restore => "restore", Kind::Close => "tutup", Kind::Open => "buka" }));
+            log::line("fx", &format!("animasi {} ({ms} ms) dari {a:?} ke {b:?}", match kind { Kind::Minimize => "minimize", Kind::Restore => "restore", Kind::Close => "Close", Kind::Open => "Open" }));
             unsafe {
                 self.cover();
                 let _ = ShowWindow(self.hwnd, SW_SHOWNOACTIVATE);

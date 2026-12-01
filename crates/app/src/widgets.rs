@@ -567,12 +567,12 @@ impl Mgr {
                     self.face(p, cx, cy, r, Some(city.offset_min), false, &mut hands);
                     let (_, _, day, diff) = widgets::city_time(utc, local, city.offset_min);
                     let when = match day {
-                        0 => prefs::tr("Hari ini"),
-                        1 => prefs::tr("Besok"),
-                        _ => prefs::tr("Kemarin"),
+                        0 => prefs::tr("Today"),
+                        1 => prefs::tr("Tomorrow"),
+                        _ => prefs::tr("Yesterday"),
                     };
                     self.text(p, city.name, 11.5 * d, 600, fg, cx, cy + r + 7.0 * d, 1, 1.0);
-                    let rel = if diff == 0 { when.to_string() } else { format!("{when} {diff:+}{}", prefs::tr("JAM")) };
+                    let rel = if diff == 0 { when.to_string() } else { format!("{when} {diff:+}{}", prefs::tr("HRS")) };
                     self.text(p, &rel, 9.5 * d, 500, fg, cx, cy + r + 23.0 * d, 1, 0.6);
                 }
             }
@@ -628,11 +628,11 @@ impl Mgr {
                 }
                 None => {
                     self.glyph(p, "\u{E83F}", 26.0 * d, fg, w / 2.0, h / 2.0 - 14.0 * d, 0.8);
-                    self.text(p, prefs::tr("Tidak ada baterai"), 12.5 * d, 500, fg, w / 2.0, h / 2.0 + 14.0 * d, 1, 0.65);
+                    self.text(p, prefs::tr("No battery"), 12.5 * d, 500, fg, w / 2.0, h / 2.0 + 14.0 * d, 1, 0.65);
                 }
             },
             Kind::System => {
-                self.text(p, prefs::tr("Sistem"), 13.0 * d, 700, fg, 16.0 * d, 14.0 * d, 0, 1.0);
+                self.text(p, prefs::tr("System"), 13.0 * d, 700, fg, 16.0 * d, 14.0 * d, 0, 1.0);
                 let rows = [("CPU", self.cpu, BLUE), ("RAM", self.ram, GREEN)];
                 for (k, (label, v, c)) in rows.iter().enumerate() {
                     let y = 46.0 * d + k as f32 * 52.0 * d;
@@ -939,7 +939,7 @@ impl Mgr {
         if self.menu.is_none() {
             self.menu = Menu::new(&self.comp, self.ctl, d, Tier::Full).ok();
         }
-        let items = vec![MItem::action(CMD_EDIT, prefs::tr("Edit Widget\u{2026}"), true), MItem::action(CMD_REMOVE, prefs::tr("Hapus Widget"), true)];
+        let items = vec![MItem::action(CMD_EDIT, prefs::tr("Edit Widgets…"), true), MItem::action(CMD_REMOVE, prefs::tr("Remove Widget"), true)];
         self.menu_for = Some(i);
         let comp = self.comp.clone();
         if let (Some(m), Some(g)) = (self.menu.as_mut(), self.gfx.as_ref()) {
@@ -1025,11 +1025,11 @@ impl Mgr {
         let sb: Rect = (14.0 * d, 16.0 * d, side - 28.0 * d, 30.0 * d);
         let _ = self.rr(&content, sb, 9.0 * d, col(fg, 22));
         self.glyph(&content, "\u{E721}", 11.0 * d, fg, sb.0 + 14.0 * d, sb.1 + sb.3 / 2.0, 0.6);
-        let q = if query.is_empty() { prefs::tr("Cari Widget").to_string() } else { format!("{raw_query}|") };
+        let q = if query.is_empty() { prefs::tr("Search Widgets").to_string() } else { format!("{raw_query}|") };
         self.text(&content, &q, 13.0 * d, 400, fg, sb.0 + 28.0 * d, sb.1 + 7.0 * d, 0, if query.is_empty() { 0.5 } else { 1.0 });
         let mut cats = Vec::new();
         let mut y = 60.0 * d;
-        let mut entries: Vec<(Option<Category>, &'static str, &'static str, [u8; 3])> = vec![(None, "Semua Widget", "\u{E71D}", [99, 99, 108])];
+        let mut entries: Vec<(Option<Category>, &'static str, &'static str, [u8; 3])> = vec![(None, "All Widgets", "\u{E71D}", [99, 99, 108])];
         for c in Category::ALL {
             let (gl, cc) = match c {
                 Category::Clock => ("\u{E121}", ORANGE),
@@ -1055,7 +1055,7 @@ impl Mgr {
             y += 38.0 * d;
         }
         let x0 = side + 24.0 * d;
-        let header = cat.map(|c| c.title()).unwrap_or("Semua Widget");
+        let header = cat.map(|c| c.title()).unwrap_or("All Widgets");
         self.text(&content, prefs::tr(header), 15.0 * d, 700, fg, x0, 16.0 * d, 0, 1.0);
         let list: Vec<Kind> = Kind::ALL
             .iter()
@@ -1102,12 +1102,12 @@ impl Mgr {
             cx += cell_w + 22.0 * d;
         }
         let _ = self.rr(&content, (side, gh - 52.0 * d, gw - side, 1.0), 0.0, col(fg, 26));
-        self.text(&content, prefs::tr("Seret widget ke desktop, atau klik untuk menambahkannya."), 12.0 * d, 400, fg, x0, gh - 34.0 * d, 0, 0.6);
+        self.text(&content, prefs::tr("Drag a widget to the desktop, or click to add it."), 12.0 * d, 400, fg, x0, gh - 34.0 * d, 0, 0.6);
         let done: Rect = (gw - 104.0 * d, gh - 42.0 * d, 86.0 * d, 30.0 * d);
         if let Ok(dc) = self.comp.CreateContainerVisual() {
             let _ = content.Children().and_then(|k| k.InsertAtTop(&dc));
             let _ = self.rr(&dc, done, 15.0 * d, crate::prefs::accent_c(255));
-            self.text(&dc, prefs::tr("Selesai"), 13.0 * d, 600, [255, 255, 255], done.0 + done.2 / 2.0, done.1 + 6.0 * d, 1, 1.0);
+            self.text(&dc, prefs::tr("Done"), 13.0 * d, 600, [255, 255, 255], done.0 + done.2 / 2.0, done.1 + 6.0 * d, 1, 1.0);
             conts.push((done, dc, motion::HOVER_BUTTON));
         }
         if let Some(g) = self.gallery.as_mut() {

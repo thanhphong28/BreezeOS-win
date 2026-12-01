@@ -92,17 +92,17 @@ fn check(manual: bool) {
         Some((200, body)) => match update::parse_release_from(&body, &allowed) {
             Some(r) if update::is_newer(&r.version, CURRENT) => Some(Phase::Available(r)),
             Some(_) => Some(Phase::Latest),
-            None => manual.then(|| Phase::Failed(crate::prefs::tr("Data rilis tidak terbaca").to_string())),
+            None => manual.then(|| Phase::Failed(crate::prefs::tr("Release data could not be read").to_string())),
         },
         Some((code, _)) => manual.then(|| Phase::Failed(format!("HTTP {code}"))),
-        None => manual.then(|| Phase::Failed(crate::prefs::tr("Tidak tersambung ke internet").to_string())),
+        None => manual.then(|| Phase::Failed(crate::prefs::tr("No internet connection").to_string())),
     };
     nacre_platform::log::line("update", &format!("cek selesai: {next:?}"));
     if let Some(Phase::Available(r)) = &next {
         let seen = std::fs::read_to_string(seen_file()).unwrap_or_default();
         if seen.trim() != r.version {
             let _ = std::fs::write(seen_file(), &r.version);
-            let title = crate::prefs::tr("Pembaruan tersedia");
+            let title = crate::prefs::tr("Update available");
             crate::notch::push_pill(nacre_core::notch::pills::Kind::Update, "update", title, &format!("BreezeOS {}", r.version), Some(nacre_core::notch::pills::UPDATE_MS));
         }
     }
@@ -154,7 +154,7 @@ pub fn install() {
                         std::thread::sleep(Duration::from_millis(800));
                         crate::mainwin::request_quit();
                     } else {
-                        set(Phase::Failed(crate::prefs::tr("Installer gagal dijalankan").to_string()));
+                        set(Phase::Failed(crate::prefs::tr("The installer could not be started").to_string()));
                     }
                 }
                 Err(e) => {
@@ -168,10 +168,10 @@ pub fn install() {
 }
 
 fn fetch_and_verify(r: &Release) -> Result<std::path::PathBuf, String> {
-    let (Some(url), Some(name)) = (&r.setup_url, &r.setup_name) else { return Err(crate::prefs::tr("Installer tidak ada di rilis ini").to_string()) };
-    let Some(want) = &r.sha256 else { return Err(crate::prefs::tr("Sidik jari installer tidak tersedia").to_string()) };
+    let (Some(url), Some(name)) = (&r.setup_url, &r.setup_name) else { return Err(crate::prefs::tr("This release has no installer").to_string()) };
+    let Some(want) = &r.sha256 else { return Err(crate::prefs::tr("The installer fingerprint is missing").to_string()) };
     if !update::safe_file_name(name) {
-        return Err(crate::prefs::tr("Nama berkas installer tidak wajar").to_string());
+        return Err(crate::prefs::tr("Unexpected installer file name").to_string());
     }
     let dir = std::env::temp_dir().join("BreezeOS-update");
     let path = dir.join(name);
@@ -179,7 +179,7 @@ fn fetch_and_verify(r: &Release) -> Result<std::path::PathBuf, String> {
     let got = nacre_platform::net::sha256_file(&path).unwrap_or_default();
     if &got != want {
         let _ = std::fs::remove_file(&path);
-        return Err(crate::prefs::tr("Sidik jari installer tidak cocok").to_string());
+        return Err(crate::prefs::tr("The installer fingerprint does not match").to_string());
     }
     Ok(path)
 }

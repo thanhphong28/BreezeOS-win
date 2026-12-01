@@ -109,7 +109,7 @@ pub fn spawn(notify: impl Fn() + Send + 'static) -> Agenda {
         }
         let store = if fake_mode { None } else { AppointmentManager::RequestStoreAsync(AppointmentStoreAccessType::AllCalendarsReadOnly).ok().and_then(|o| o.join().ok()) };
         if !fake_mode {
-            crate::log::line("kalender", if store.is_some() { "kalender Windows terbaca" } else { "kalender Windows tidak tersedia" });
+            crate::log::line("Calendar", if store.is_some() { "kalender Windows terbaca" } else { "kalender Windows tidak tersedia" });
         }
         while let Ok(mut d) = req_rx.recv() {
             while let Ok(n) = req_rx.try_recv() {

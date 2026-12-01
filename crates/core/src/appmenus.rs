@@ -7,12 +7,11 @@ pub enum Act {
 #[derive(Clone, Copy, Debug)]
 pub enum Line {
     Sep,
-    Cmd { id: &'static str, en: &'static str, accel: &'static str, act: Act },
+    Cmd { en: &'static str, accel: &'static str, act: Act },
 }
 
 #[derive(Clone, Copy, Debug)]
 pub struct Menu {
-    pub id: &'static str,
     pub en: &'static str,
     pub lines: &'static [Line],
 }
@@ -30,7 +29,7 @@ impl Line {
     pub fn label(&self, lang: crate::i18n::Lang) -> &'static str {
         match self {
             Line::Sep => "",
-            Line::Cmd { id: _, en, .. } => match lang {
+            Line::Cmd { en, .. } => match lang {
                 crate::i18n::Lang::En => en,
                 crate::i18n::Lang::Vi => crate::i18n::menu_vi(en).unwrap_or(en),
             },
@@ -63,144 +62,135 @@ const F5: u16 = 0x74;
 const F11: u16 = 0x7A;
 const F12: u16 = 0x7B;
 
-const fn k(id: &'static str, en: &'static str, accel: &'static str, keys: &'static [u16]) -> Line {
-    Line::Cmd { id, en, accel, act: Act::Keys(keys) }
+const fn k(en: &'static str, accel: &'static str, keys: &'static [u16]) -> Line {
+    Line::Cmd { en, accel, act: Act::Keys(keys) }
 }
 
-const UNDO: Line = k("Urungkan", "Undo", "Ctrl+Z", &[C, 0x5A]);
-const REDO: Line = k("Ulangi", "Redo", "Ctrl+Y", &[C, 0x59]);
-const CUT: Line = k("Potong", "Cut", "Ctrl+X", &[C, 0x58]);
-const COPY: Line = k("Salin", "Copy", "Ctrl+C", &[C, 0x43]);
-const PASTE: Line = k("Tempel", "Paste", "Ctrl+V", &[C, 0x56]);
-const ALL: Line = k("Pilih Semua", "Select All", "Ctrl+A", &[C, 0x41]);
-const FIND: Line = k("Cari…", "Find…", "Ctrl+F", &[C, 0x46]);
-const ZOOM_IN: Line = k("Perbesar", "Zoom In", "Ctrl++", &[C, PLUS]);
-const ZOOM_OUT: Line = k("Perkecil", "Zoom Out", "Ctrl+-", &[C, MINUS]);
-const ZOOM_0: Line = k("Ukuran Asli", "Actual Size", "Ctrl+0", &[C, 0x30]);
-const FULL: Line = k("Layar Penuh", "Full Screen", "F11", &[F11]);
-const BACK: Line = k("Mundur", "Back", "Alt+←", &[A, LEFT]);
-const FWD: Line = k("Maju", "Forward", "Alt+→", &[A, RIGHT]);
+const UNDO: Line = k("Undo", "Ctrl+Z", &[C, 0x5A]);
+const REDO: Line = k("Redo", "Ctrl+Y", &[C, 0x59]);
+const CUT: Line = k("Cut", "Ctrl+X", &[C, 0x58]);
+const COPY: Line = k("Copy", "Ctrl+C", &[C, 0x43]);
+const PASTE: Line = k("Paste", "Ctrl+V", &[C, 0x56]);
+const ALL: Line = k("Select All", "Ctrl+A", &[C, 0x41]);
+const FIND: Line = k("Find…", "Ctrl+F", &[C, 0x46]);
+const ZOOM_IN: Line = k("Zoom In", "Ctrl++", &[C, PLUS]);
+const ZOOM_OUT: Line = k("Zoom Out", "Ctrl+-", &[C, MINUS]);
+const ZOOM_0: Line = k("Actual Size", "Ctrl+0", &[C, 0x30]);
+const FULL: Line = k("Full Screen", "F11", &[F11]);
+const BACK: Line = k("Back", "Alt+←", &[A, LEFT]);
+const FWD: Line = k("Forward", "Alt+→", &[A, RIGHT]);
 
 const WINDOW: Menu = Menu {
-    id: "Jendela",
     en: "Window",
     lines: &[
-        k("Minimalkan", "Minimize", "Win+↓", &[W, DOWN]),
-        k("Zoom", "Zoom", "Win+↑", &[W, UP]),
+        k("Minimize", "Win+↓", &[W, DOWN]),
+        k("Zoom", "Win+↑", &[W, UP]),
         Line::Sep,
-        k("Pindah ke Kiri Layar", "Move to Left of Screen", "Win+←", &[W, LEFT]),
-        k("Pindah ke Kanan Layar", "Move to Right of Screen", "Win+→", &[W, RIGHT]),
+        k("Move to Left of Screen", "Win+←", &[W, LEFT]),
+        k("Move to Right of Screen", "Win+→", &[W, RIGHT]),
         Line::Sep,
-        k("Tutup Jendela", "Close Window", "Alt+F4", &[A, F4]),
+        k("Close Window", "Alt+F4", &[A, F4]),
     ],
 };
 
 const HELP: Menu = Menu {
-    id: "Bantuan",
     en: "Help",
     lines: &[
-        Line::Cmd { id: "Panduan BreezeOS", en: "BreezeOS Guide", accel: "", act: Act::Guide },
+        Line::Cmd { en: "BreezeOS Guide", accel: "", act: Act::Guide },
         Line::Sep,
-        k("Bantuan Aplikasi", "App Help", "F1", &[F1]),
+        k("App Help", "F1", &[F1]),
     ],
 };
 
 const GENERIC: &[Menu] = &[
     Menu {
-        id: "Berkas",
         en: "File",
         lines: &[
-            k("Baru", "New", "Ctrl+N", &[C, 0x4E]),
-            k("Buka…", "Open…", "Ctrl+O", &[C, 0x4F]),
+            k("New", "Ctrl+N", &[C, 0x4E]),
+            k("Open…", "Ctrl+O", &[C, 0x4F]),
             Line::Sep,
-            k("Simpan", "Save", "Ctrl+S", &[C, 0x53]),
-            k("Tutup", "Close", "Ctrl+W", &[C, 0x57]),
+            k("Save", "Ctrl+S", &[C, 0x53]),
+            k("Close", "Ctrl+W", &[C, 0x57]),
             Line::Sep,
-            k("Cetak…", "Print…", "Ctrl+P", &[C, 0x50]),
+            k("Print…", "Ctrl+P", &[C, 0x50]),
         ],
     },
-    Menu { id: "Edit", en: "Edit", lines: &[UNDO, REDO, Line::Sep, CUT, COPY, PASTE, ALL, Line::Sep, FIND] },
-    Menu { id: "Tampilan", en: "View", lines: &[FULL, Line::Sep, ZOOM_IN, ZOOM_OUT, ZOOM_0] },
+    Menu { en: "Edit", lines: &[UNDO, REDO, Line::Sep, CUT, COPY, PASTE, ALL, Line::Sep, FIND] },
+    Menu { en: "View", lines: &[FULL, Line::Sep, ZOOM_IN, ZOOM_OUT, ZOOM_0] },
     WINDOW,
     HELP,
 ];
 
 const BROWSER: &[Menu] = &[
     Menu {
-        id: "Berkas",
         en: "File",
         lines: &[
-            k("Tab Baru", "New Tab", "Ctrl+T", &[C, 0x54]),
-            k("Jendela Baru", "New Window", "Ctrl+N", &[C, 0x4E]),
-            k("Jendela Penyamaran Baru", "New Incognito Window", "Ctrl+Shift+N", &[C, S, 0x4E]),
-            k("Buka Lagi Tab yang Ditutup", "Reopen Closed Tab", "Ctrl+Shift+T", &[C, S, 0x54]),
+            k("New Tab", "Ctrl+T", &[C, 0x54]),
+            k("New Window", "Ctrl+N", &[C, 0x4E]),
+            k("New Incognito Window", "Ctrl+Shift+N", &[C, S, 0x4E]),
+            k("Reopen Closed Tab", "Ctrl+Shift+T", &[C, S, 0x54]),
             Line::Sep,
-            k("Buka Berkas…", "Open File…", "Ctrl+O", &[C, 0x4F]),
-            k("Simpan Halaman…", "Save Page As…", "Ctrl+S", &[C, 0x53]),
-            k("Cetak…", "Print…", "Ctrl+P", &[C, 0x50]),
+            k("Open File…", "Ctrl+O", &[C, 0x4F]),
+            k("Save Page As…", "Ctrl+S", &[C, 0x53]),
+            k("Print…", "Ctrl+P", &[C, 0x50]),
             Line::Sep,
-            k("Tutup Tab", "Close Tab", "Ctrl+W", &[C, 0x57]),
-            k("Tutup Jendela", "Close Window", "Ctrl+Shift+W", &[C, S, 0x57]),
+            k("Close Tab", "Ctrl+W", &[C, 0x57]),
+            k("Close Window", "Ctrl+Shift+W", &[C, S, 0x57]),
         ],
     },
     Menu {
-        id: "Edit",
         en: "Edit",
-        lines: &[UNDO, REDO, Line::Sep, CUT, COPY, PASTE, k("Tempel Teks Polos", "Paste as Plain Text", "Ctrl+Shift+V", &[C, S, 0x56]), ALL, Line::Sep, FIND],
+        lines: &[UNDO, REDO, Line::Sep, CUT, COPY, PASTE, k("Paste as Plain Text", "Ctrl+Shift+V", &[C, S, 0x56]), ALL, Line::Sep, FIND],
     },
     Menu {
-        id: "Tampilan",
         en: "View",
         lines: &[
-            k("Muat Ulang", "Reload", "Ctrl+R", &[C, 0x52]),
-            k("Muat Ulang Penuh", "Hard Reload", "Ctrl+Shift+R", &[C, S, 0x52]),
+            k("Reload", "Ctrl+R", &[C, 0x52]),
+            k("Hard Reload", "Ctrl+Shift+R", &[C, S, 0x52]),
             Line::Sep,
             FULL,
             ZOOM_IN,
             ZOOM_OUT,
             ZOOM_0,
             Line::Sep,
-            k("Alat Pengembang", "Developer Tools", "Ctrl+Shift+I", &[C, S, 0x49]),
-            k("Lihat Sumber", "View Source", "Ctrl+U", &[C, 0x55]),
+            k("Developer Tools", "Ctrl+Shift+I", &[C, S, 0x49]),
+            k("View Source", "Ctrl+U", &[C, 0x55]),
         ],
     },
     Menu {
-        id: "Riwayat",
         en: "History",
         lines: &[
             BACK,
             FWD,
             Line::Sep,
-            k("Tampilkan Riwayat", "Show History", "Ctrl+H", &[C, 0x48]),
-            k("Unduhan", "Downloads", "Ctrl+J", &[C, 0x4A]),
-            k("Hapus Data Penjelajahan…", "Clear Browsing Data…", "Ctrl+Shift+Del", &[C, S, DEL]),
+            k("Show History", "Ctrl+H", &[C, 0x48]),
+            k("Downloads", "Ctrl+J", &[C, 0x4A]),
+            k("Clear Browsing Data…", "Ctrl+Shift+Del", &[C, S, DEL]),
         ],
     },
     Menu {
-        id: "Bookmark",
         en: "Bookmarks",
         lines: &[
-            k("Bookmark Tab Ini", "Bookmark This Tab", "Ctrl+D", &[C, 0x44]),
-            k("Bookmark Semua Tab", "Bookmark All Tabs", "Ctrl+Shift+D", &[C, S, 0x44]),
+            k("Bookmark This Tab", "Ctrl+D", &[C, 0x44]),
+            k("Bookmark All Tabs", "Ctrl+Shift+D", &[C, S, 0x44]),
             Line::Sep,
-            k("Tampilkan Bilah Bookmark", "Show Bookmarks Bar", "Ctrl+Shift+B", &[C, S, 0x42]),
-            k("Pengelola Bookmark", "Bookmark Manager", "Ctrl+Shift+O", &[C, S, 0x4F]),
+            k("Show Bookmarks Bar", "Ctrl+Shift+B", &[C, S, 0x42]),
+            k("Bookmark Manager", "Ctrl+Shift+O", &[C, S, 0x4F]),
         ],
     },
     Menu {
-        id: "Tab",
         en: "Tab",
         lines: &[
-            k("Tab Berikutnya", "Next Tab", "Ctrl+Tab", &[C, TAB]),
-            k("Tab Sebelumnya", "Previous Tab", "Ctrl+Shift+Tab", &[C, S, TAB]),
+            k("Next Tab", "Ctrl+Tab", &[C, TAB]),
+            k("Previous Tab", "Ctrl+Shift+Tab", &[C, S, TAB]),
             Line::Sep,
-            k("Geser Tab ke Kiri", "Move Tab Left", "Ctrl+Shift+PgUp", &[C, S, PGUP]),
-            k("Geser Tab ke Kanan", "Move Tab Right", "Ctrl+Shift+PgDn", &[C, S, PGDN]),
+            k("Move Tab Left", "Ctrl+Shift+PgUp", &[C, S, PGUP]),
+            k("Move Tab Right", "Ctrl+Shift+PgDn", &[C, S, PGDN]),
             Line::Sep,
-            k("Tab Pertama", "First Tab", "Ctrl+1", &[C, 0x31]),
-            k("Tab Terakhir", "Last Tab", "Ctrl+9", &[C, 0x39]),
+            k("First Tab", "Ctrl+1", &[C, 0x31]),
+            k("Last Tab", "Ctrl+9", &[C, 0x39]),
             Line::Sep,
-            k("Tutup Tab", "Close Tab", "Ctrl+W", &[C, 0x57]),
+            k("Close Tab", "Ctrl+W", &[C, 0x57]),
         ],
     },
     WINDOW,
@@ -209,20 +199,18 @@ const BROWSER: &[Menu] = &[
 
 const EXPLORER: &[Menu] = &[
     Menu {
-        id: "Berkas",
         en: "File",
         lines: &[
-            k("Jendela Baru", "New Window", "Ctrl+N", &[C, 0x4E]),
-            k("Tab Baru", "New Tab", "Ctrl+T", &[C, 0x54]),
-            k("Folder Baru", "New Folder", "Ctrl+Shift+N", &[C, S, 0x4E]),
+            k("New Window", "Ctrl+N", &[C, 0x4E]),
+            k("New Tab", "Ctrl+T", &[C, 0x54]),
+            k("New Folder", "Ctrl+Shift+N", &[C, S, 0x4E]),
             Line::Sep,
-            k("Properti", "Properties", "Alt+Enter", &[A, ENTER]),
+            k("Properties", "Alt+Enter", &[A, ENTER]),
             Line::Sep,
-            k("Tutup Tab", "Close Tab", "Ctrl+W", &[C, 0x57]),
+            k("Close Tab", "Ctrl+W", &[C, 0x57]),
         ],
     },
     Menu {
-        id: "Edit",
         en: "Edit",
         lines: &[
             UNDO,
@@ -231,41 +219,39 @@ const EXPLORER: &[Menu] = &[
             CUT,
             COPY,
             PASTE,
-            k("Salin Jalur", "Copy as Path", "Ctrl+Shift+C", &[C, S, 0x43]),
+            k("Copy as Path", "Ctrl+Shift+C", &[C, S, 0x43]),
             Line::Sep,
-            k("Ganti Nama", "Rename", "F2", &[F2]),
-            k("Hapus", "Delete", "Del", &[DEL]),
+            k("Rename", "F2", &[F2]),
+            k("Delete", "Del", &[DEL]),
             Line::Sep,
             ALL,
         ],
     },
     Menu {
-        id: "Tampilan",
         en: "View",
         lines: &[
-            k("Segarkan", "Refresh", "F5", &[F5]),
+            k("Refresh", "F5", &[F5]),
             Line::Sep,
-            k("Ikon Besar", "Large Icons", "Ctrl+Shift+2", &[C, S, 0x32]),
-            k("Ikon Sedang", "Medium Icons", "Ctrl+Shift+3", &[C, S, 0x33]),
-            k("Ikon Kecil", "Small Icons", "Ctrl+Shift+4", &[C, S, 0x34]),
-            k("Daftar", "List", "Ctrl+Shift+5", &[C, S, 0x35]),
-            k("Detail", "Details", "Ctrl+Shift+6", &[C, S, 0x36]),
-            k("Ubin", "Tiles", "Ctrl+Shift+7", &[C, S, 0x37]),
+            k("Large Icons", "Ctrl+Shift+2", &[C, S, 0x32]),
+            k("Medium Icons", "Ctrl+Shift+3", &[C, S, 0x33]),
+            k("Small Icons", "Ctrl+Shift+4", &[C, S, 0x34]),
+            k("List", "Ctrl+Shift+5", &[C, S, 0x35]),
+            k("Details", "Ctrl+Shift+6", &[C, S, 0x36]),
+            k("Tiles", "Ctrl+Shift+7", &[C, S, 0x37]),
             Line::Sep,
-            k("Panel Pratinjau", "Preview Pane", "Alt+P", &[A, 0x50]),
-            k("Panel Detail", "Details Pane", "Alt+Shift+P", &[A, S, 0x50]),
+            k("Preview Pane", "Alt+P", &[A, 0x50]),
+            k("Details Pane", "Alt+Shift+P", &[A, S, 0x50]),
         ],
     },
     Menu {
-        id: "Buka",
         en: "Go",
         lines: &[
             BACK,
             FWD,
-            k("Folder Induk", "Enclosing Folder", "Alt+↑", &[A, UP]),
+            k("Enclosing Folder", "Alt+↑", &[A, UP]),
             Line::Sep,
-            k("Bilah Alamat", "Address Bar", "Alt+D", &[A, 0x44]),
-            k("Cari", "Search", "Ctrl+E", &[C, 0x45]),
+            k("Address Bar", "Alt+D", &[A, 0x44]),
+            k("Search", "Ctrl+E", &[C, 0x45]),
         ],
     },
     WINDOW,
@@ -274,35 +260,32 @@ const EXPLORER: &[Menu] = &[
 
 const OFFICE: &[Menu] = &[
     Menu {
-        id: "Berkas",
         en: "File",
         lines: &[
-            k("Baru", "New", "Ctrl+N", &[C, 0x4E]),
-            k("Buka…", "Open…", "Ctrl+O", &[C, 0x4F]),
+            k("New", "Ctrl+N", &[C, 0x4E]),
+            k("Open…", "Ctrl+O", &[C, 0x4F]),
             Line::Sep,
-            k("Simpan", "Save", "Ctrl+S", &[C, 0x53]),
-            k("Simpan Sebagai…", "Save As…", "F12", &[F12]),
+            k("Save", "Ctrl+S", &[C, 0x53]),
+            k("Save As…", "F12", &[F12]),
             Line::Sep,
-            k("Cetak…", "Print…", "Ctrl+P", &[C, 0x50]),
-            k("Tutup", "Close", "Ctrl+W", &[C, 0x57]),
+            k("Print…", "Ctrl+P", &[C, 0x50]),
+            k("Close", "Ctrl+W", &[C, 0x57]),
         ],
     },
     Menu {
-        id: "Edit",
         en: "Edit",
-        lines: &[UNDO, REDO, Line::Sep, CUT, COPY, PASTE, ALL, Line::Sep, FIND, k("Ganti…", "Replace…", "Ctrl+H", &[C, 0x48])],
+        lines: &[UNDO, REDO, Line::Sep, CUT, COPY, PASTE, ALL, Line::Sep, FIND, k("Replace…", "Ctrl+H", &[C, 0x48])],
     },
     Menu {
-        id: "Format",
         en: "Format",
         lines: &[
-            k("Tebal", "Bold", "Ctrl+B", &[C, 0x42]),
-            k("Miring", "Italic", "Ctrl+I", &[C, 0x49]),
-            k("Garis Bawah", "Underline", "Ctrl+U", &[C, 0x55]),
+            k("Bold", "Ctrl+B", &[C, 0x42]),
+            k("Italic", "Ctrl+I", &[C, 0x49]),
+            k("Underline", "Ctrl+U", &[C, 0x55]),
             Line::Sep,
-            k("Rata Kiri", "Align Left", "Ctrl+L", &[C, 0x4C]),
-            k("Rata Tengah", "Center", "Ctrl+E", &[C, 0x45]),
-            k("Rata Kanan", "Align Right", "Ctrl+R", &[C, 0x52]),
+            k("Align Left", "Ctrl+L", &[C, 0x4C]),
+            k("Center", "Ctrl+E", &[C, 0x45]),
+            k("Align Right", "Ctrl+R", &[C, 0x52]),
         ],
     },
     WINDOW,
@@ -311,21 +294,19 @@ const OFFICE: &[Menu] = &[
 
 const CODE: &[Menu] = &[
     Menu {
-        id: "Berkas",
         en: "File",
         lines: &[
-            k("Berkas Baru", "New File", "Ctrl+N", &[C, 0x4E]),
-            k("Jendela Baru", "New Window", "Ctrl+Shift+N", &[C, S, 0x4E]),
-            k("Buka Berkas…", "Open File…", "Ctrl+O", &[C, 0x4F]),
+            k("New File", "Ctrl+N", &[C, 0x4E]),
+            k("New Window", "Ctrl+Shift+N", &[C, S, 0x4E]),
+            k("Open File…", "Ctrl+O", &[C, 0x4F]),
             Line::Sep,
-            k("Simpan", "Save", "Ctrl+S", &[C, 0x53]),
-            k("Simpan Sebagai…", "Save As…", "Ctrl+Shift+S", &[C, S, 0x53]),
+            k("Save", "Ctrl+S", &[C, 0x53]),
+            k("Save As…", "Ctrl+Shift+S", &[C, S, 0x53]),
             Line::Sep,
-            k("Tutup Editor", "Close Editor", "Ctrl+W", &[C, 0x57]),
+            k("Close Editor", "Ctrl+W", &[C, 0x57]),
         ],
     },
     Menu {
-        id: "Edit",
         en: "Edit",
         lines: &[
             UNDO,
@@ -336,22 +317,21 @@ const CODE: &[Menu] = &[
             PASTE,
             Line::Sep,
             FIND,
-            k("Ganti…", "Replace…", "Ctrl+H", &[C, 0x48]),
-            k("Cari di Berkas…", "Find in Files…", "Ctrl+Shift+F", &[C, S, 0x46]),
+            k("Replace…", "Ctrl+H", &[C, 0x48]),
+            k("Find in Files…", "Ctrl+Shift+F", &[C, S, 0x46]),
             Line::Sep,
-            k("Jadikan Komentar", "Toggle Comment", "Ctrl+/", &[C, SLASH]),
+            k("Toggle Comment", "Ctrl+/", &[C, SLASH]),
         ],
     },
     Menu {
-        id: "Tampilan",
         en: "View",
         lines: &[
-            k("Palet Perintah…", "Command Palette…", "Ctrl+Shift+P", &[C, S, 0x50]),
-            k("Buka Cepat…", "Quick Open…", "Ctrl+P", &[C, 0x50]),
+            k("Command Palette…", "Ctrl+Shift+P", &[C, S, 0x50]),
+            k("Quick Open…", "Ctrl+P", &[C, 0x50]),
             Line::Sep,
-            k("Penjelajah", "Explorer", "Ctrl+Shift+E", &[C, S, 0x45]),
-            k("Sidebar", "Toggle Sidebar", "Ctrl+B", &[C, 0x42]),
-            k("Terminal", "Terminal", "Ctrl+`", &[C, TICK]),
+            k("Explorer", "Ctrl+Shift+E", &[C, S, 0x45]),
+            k("Toggle Sidebar", "Ctrl+B", &[C, 0x42]),
+            k("Terminal", "Ctrl+`", &[C, TICK]),
             Line::Sep,
             ZOOM_IN,
             ZOOM_OUT,
@@ -359,22 +339,20 @@ const CODE: &[Menu] = &[
         ],
     },
     Menu {
-        id: "Buka",
         en: "Go",
         lines: &[
-            k("Ke Baris…", "Go to Line…", "Ctrl+G", &[C, 0x47]),
-            k("Ke Simbol…", "Go to Symbol…", "Ctrl+Shift+O", &[C, S, 0x4F]),
+            k("Go to Line…", "Ctrl+G", &[C, 0x47]),
+            k("Go to Symbol…", "Ctrl+Shift+O", &[C, S, 0x4F]),
             Line::Sep,
             BACK,
             FWD,
         ],
     },
     Menu {
-        id: "Jalankan",
         en: "Run",
         lines: &[
-            k("Mulai Debug", "Start Debugging", "F5", &[F5]),
-            k("Jalankan Tanpa Debug", "Run Without Debugging", "Ctrl+F5", &[C, F5]),
+            k("Start Debugging", "F5", &[F5]),
+            k("Run Without Debugging", "Ctrl+F5", &[C, F5]),
         ],
     },
     WINDOW,
@@ -383,18 +361,17 @@ const CODE: &[Menu] = &[
 
 const MUSIC: &[Menu] = &[
     Menu {
-        id: "Putar",
         en: "Playback",
         lines: &[
-            k("Putar / Jeda", "Play / Pause", "Space", &[SPACE]),
-            k("Berikutnya", "Next", "Ctrl+→", &[C, RIGHT]),
-            k("Sebelumnya", "Previous", "Ctrl+←", &[C, LEFT]),
+            k("Play / Pause", "Space", &[SPACE]),
+            k("Next", "Ctrl+→", &[C, RIGHT]),
+            k("Previous", "Ctrl+←", &[C, LEFT]),
             Line::Sep,
-            k("Naikkan Volume", "Volume Up", "Ctrl+↑", &[C, UP]),
-            k("Turunkan Volume", "Volume Down", "Ctrl+↓", &[C, DOWN]),
+            k("Volume Up", "Ctrl+↑", &[C, UP]),
+            k("Volume Down", "Ctrl+↓", &[C, DOWN]),
         ],
     },
-    Menu { id: "Edit", en: "Edit", lines: &[CUT, COPY, PASTE, ALL, Line::Sep, k("Cari", "Search", "Ctrl+L", &[C, 0x4C])] },
+    Menu { en: "Edit", lines: &[CUT, COPY, PASTE, ALL, Line::Sep, k("Search", "Ctrl+L", &[C, 0x4C])] },
     WINDOW,
     HELP,
 ];

@@ -90,7 +90,7 @@ pub fn pick(done: impl FnOnce(Option<[u8; 3]>) + Send + 'static) -> bool {
             Ok(())
         })();
         if let Err(e) = made {
-            crate::log::line("warna", &format!("pengambil warna gagal: {e}"));
+            crate::log::line("colour", &format!("pengambil warna gagal: {e}"));
         }
         let v = PICKED.load(Ordering::Relaxed);
         ACTIVE.store(false, Ordering::Release);

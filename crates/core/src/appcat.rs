@@ -12,11 +12,11 @@ pub const ALL: [Cat; 5] = [Cat::Productivity, Cat::Creative, Cat::Entertainment,
 impl Cat {
     pub fn title(self) -> &'static str {
         match self {
-            Cat::Productivity => "Produktivitas",
-            Cat::Creative => "Kreativitas",
-            Cat::Entertainment => "Hiburan",
-            Cat::Utility => "Utilitas",
-            Cat::System => "Sistem",
+            Cat::Productivity => "Productivity",
+            Cat::Creative => "Creativity",
+            Cat::Entertainment => "Entertainment",
+            Cat::Utility => "Utilities",
+            Cat::System => "System",
         }
     }
 }

@@ -224,55 +224,55 @@ impl Net {
         let mut v = vec![Item::switch(ID_TOGGLE, "Wi-Fi", on == Some(true))];
         if on != Some(false) {
             match &self.scan {
-                None => v.push(Item::heading(prefs::tr("Mencari jaringan…"))),
-                Some(s) if !s.adapter => v.push(Item::heading(prefs::tr("Tidak ada adaptor Wi-Fi"))),
+                None => v.push(Item::heading(prefs::tr("Looking for networks…"))),
+                Some(s) if !s.adapter => v.push(Item::heading(prefs::tr("No Wi-Fi adapter"))),
                 Some(s) if s.denied => {
                     let row = |i: usize, n: &nacre_core::netlist::Network| {
                         let it = Item::action(ID_NET0 + i, &n.ssid, true).with_lead(if n.connected { signal_sym(n.signal) } else { Sym::Wifi }, n.connected);
                         if n.connected && bars(n.signal) <= 1 {
-                            it.with_accel(prefs::tr("Sinyal lemah"))
+                            it.with_accel(prefs::tr("Weak signal"))
                         } else {
                             it
                         }
                     };
                     if s.networks.is_empty() {
                         if s.current.is_some() || s.connected {
-                            let label = s.current.clone().unwrap_or_else(|| prefs::tr("Tersambung").to_string());
-                            v.push(Item::heading(prefs::tr("Jaringan Dikenal")));
+                            let label = s.current.clone().unwrap_or_else(|| prefs::tr("Connected").to_string());
+                            v.push(Item::heading(prefs::tr("Known Networks")));
                             v.push(Item::action(ID_CURRENT, &label, true).with_lead(Sym::Wifi, true));
                         }
                     } else {
-                        v.push(Item::heading(prefs::tr("Jaringan Tersimpan")));
+                        v.push(Item::heading(prefs::tr("Saved Networks")));
                         let limit = if self.others { 20 } else { 6 };
                         v.extend(s.networks.iter().enumerate().take(limit).map(|(i, n)| row(i, n)));
                         if s.networks.len() > 6 {
-                            let label = if self.others { prefs::tr("Lebih sedikit") } else { prefs::tr("Jaringan tersimpan lainnya") };
+                            let label = if self.others { prefs::tr("Show fewer") } else { prefs::tr("More saved networks") };
                             v.push(Item::action(ID_OTHERS, label, true).with_trail(vec![if self.others { Sym::ChevronDown } else { Sym::ChevronRight }]).keep_open());
                         }
                     }
-                    v.push(Item::heading(prefs::tr("Jaringan sekitar perlu izin Lokasi Windows")));
-                    v.push(Item::heading(prefs::tr("BreezeOS tidak membaca atau menyimpan lokasimu")));
-                    v.push(Item::action(ID_LOCATION, prefs::tr("Izinkan di Pengaturan Lokasi\u{2026}"), true));
+                    v.push(Item::heading(prefs::tr("Nearby networks need Windows Location permission")));
+                    v.push(Item::heading(prefs::tr("BreezeOS never reads or stores your location")));
+                    v.push(Item::action(ID_LOCATION, prefs::tr("Allow in Location Settings…"), true));
                 }
                 Some(s) => {
                     let row = |i: usize, n: &nacre_core::netlist::Network| {
                         let it = Item::action(ID_NET0 + i, &n.ssid, true).with_lead(signal_sym(n.signal), n.connected).with_trail(if n.secured { vec![Sym::Lock] } else { vec![] });
                         if n.connected && bars(n.signal) <= 1 {
-                            it.with_accel(prefs::tr("Sinyal lemah"))
+                            it.with_accel(prefs::tr("Weak signal"))
                         } else {
                             it
                         }
                     };
                     let known: Vec<usize> = (0..s.networks.len()).filter(|i| s.networks[*i].known() || s.networks[*i].connected).collect();
                     if !known.is_empty() {
-                        v.push(Item::heading(prefs::tr("Jaringan Dikenal")));
+                        v.push(Item::heading(prefs::tr("Known Networks")));
                         v.extend(known.iter().map(|i| row(*i, &s.networks[*i])));
                     }
-                    v.push(Item::action(ID_OTHERS, prefs::tr("Jaringan Lain"), true).with_trail(vec![if self.others { Sym::ChevronDown } else { Sym::ChevronRight }]).keep_open());
+                    v.push(Item::action(ID_OTHERS, prefs::tr("Other Networks"), true).with_trail(vec![if self.others { Sym::ChevronDown } else { Sym::ChevronRight }]).keep_open());
                     if self.others {
                         let others: Vec<usize> = (0..s.networks.len()).filter(|i| !known.contains(i)).take(12).collect();
                         if others.is_empty() {
-                            v.push(Item::heading(prefs::tr("Tidak ada jaringan lain")));
+                            v.push(Item::heading(prefs::tr("No other networks")));
                         }
                         v.extend(others.iter().map(|i| row(*i, &s.networks[*i])));
                     }
@@ -280,7 +280,7 @@ impl Net {
             }
         }
         v.push(Item::separator());
-        v.push(Item::action(ID_SETTINGS, prefs::tr("Pengaturan Wi-Fi…"), true));
+        v.push(Item::action(ID_SETTINGS, prefs::tr("Wi-Fi Settings…"), true));
         v
     }
 
@@ -288,14 +288,14 @@ impl Net {
         let on = self.radio.bluetooth;
         let mut v = vec![Item::switch(ID_TOGGLE, "Bluetooth", on == Some(true))];
         if on != Some(false) {
-            v.push(Item::heading(prefs::tr("Perangkat")));
+            v.push(Item::heading(prefs::tr("Devices")));
             match &self.devices {
-                None => v.push(Item::heading(prefs::tr("Mencari perangkat…"))),
-                Some(d) if d.is_empty() => v.push(Item::heading(prefs::tr("Tidak ada perangkat"))),
+                None => v.push(Item::heading(prefs::tr("Looking for devices…"))),
+                Some(d) if d.is_empty() => v.push(Item::heading(prefs::tr("No devices"))),
                 Some(d) => v.extend(d.iter().take(12).enumerate().map(|(i, dev)| {
                     let it = Item::action(ID_DEV0 + i, &dev.name, true).with_lead(device_sym(dev.kind), dev.connected);
                     match self.pending {
-                        Some((a, want, _)) if a == dev.addr && dev.audio => it.with_accel(prefs::tr(if want { "Menyambung…" } else { "Memutus…" })).keep_open(),
+                        Some((a, want, _)) if a == dev.addr && dev.audio => it.with_accel(prefs::tr(if want { "Connecting…" } else { "Disconnecting…" })).keep_open(),
                         _ if dev.audio => it.keep_open(),
                         _ => it,
                     }
@@ -303,7 +303,7 @@ impl Net {
             }
         }
         v.push(Item::separator());
-        v.push(Item::action(ID_SETTINGS, prefs::tr("Pengaturan Bluetooth…"), true));
+        v.push(Item::action(ID_SETTINGS, prefs::tr("Bluetooth Settings…"), true));
         v
     }
 

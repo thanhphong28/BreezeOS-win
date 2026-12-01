@@ -49,7 +49,7 @@ pub fn save() {
         std::fs::rename(&tmp, &path)
     };
     if let Err(e) = write() {
-        nacre_platform::log::line("tugas", &format!("gagal menyimpan: {e}"));
+        nacre_platform::log::line("Tasks", &format!("gagal menyimpan: {e}"));
     }
 }
 

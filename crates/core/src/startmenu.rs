@@ -22,8 +22,8 @@ pub const SECTIONS: [Section; 7] = [
 impl Section {
     pub fn title(self) -> &'static str {
         match self {
-            Section::Pinned => "Disematkan & Sering",
-            Section::All => "Semua Aplikasi",
+            Section::Pinned => "Pinned & Frequent",
+            Section::All => "All Apps",
             Section::Cat(c) => c.title(),
         }
     }
@@ -54,19 +54,19 @@ pub const POWER_ACTS: [PowerAct; 4] = [PowerAct::Lock, PowerAct::Sleep, PowerAct
 impl PowerAct {
     pub fn label(self) -> &'static str {
         match self {
-            PowerAct::Lock => "Kunci Layar",
-            PowerAct::Sleep => "Tidur",
-            PowerAct::Restart => "Mulai Ulang",
-            PowerAct::Shutdown => "Matikan",
+            PowerAct::Lock => "Lock Screen",
+            PowerAct::Sleep => "Sleep",
+            PowerAct::Restart => "Restart",
+            PowerAct::Shutdown => "Shut Down",
         }
     }
 
     pub fn question(self) -> Option<&'static str> {
         match self {
             PowerAct::Lock => None,
-            PowerAct::Sleep => Some("Tidur sekarang?"),
-            PowerAct::Restart => Some("Mulai ulang komputer sekarang?"),
-            PowerAct::Shutdown => Some("Matikan komputer sekarang?"),
+            PowerAct::Sleep => Some("Sleep now?"),
+            PowerAct::Restart => Some("Restart the computer now?"),
+            PowerAct::Shutdown => Some("Shut down the computer now?"),
         }
     }
 
@@ -91,10 +91,10 @@ pub enum Place {
 impl Place {
     pub fn label(self) -> &'static str {
         match self {
-            Place::Explorer => "Penjelajah Berkas",
-            Place::Downloads => "Unduhan",
-            Place::BreezeSettings => "Pengaturan BreezeOS…",
-            Place::WinSettings => "Pengaturan Sistem…",
+            Place::Explorer => "File Explorer",
+            Place::Downloads => "Downloads",
+            Place::BreezeSettings => "BreezeOS Settings…",
+            Place::WinSettings => "System Settings…",
         }
     }
 

@@ -256,7 +256,7 @@ pub fn spawn(notify: impl Fn() + Send + 'static) -> Watch {
         }
         let store = store::Manager::new();
         let states: Vec<i32> = store.as_ref().map(|m| m.items().iter().map(|i| i.state).collect()).unwrap_or_default();
-        crate::log::line("unduhan", &format!("pemantau mulai: Store {} (status antrean {states:?})", if store.is_some() { "terbaca" } else { "tidak tersedia" }));
+        crate::log::line("Downloads", &format!("pemantau mulai: Store {} (status antrean {states:?})", if store.is_some() { "terbaca" } else { "Unavailable" }));
         let mut steam_info: Option<Steam> = None;
         let mut steam_checked: Option<Instant> = None;
         let mut parts: HashMap<PathBuf, Part> = HashMap::new();

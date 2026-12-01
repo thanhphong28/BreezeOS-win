@@ -22,10 +22,10 @@ impl Category {
 
     pub fn title(self) -> &'static str {
         match self {
-            Category::Clock => "Jam",
-            Category::Calendar => "Kalender",
-            Category::Battery => "Baterai",
-            Category::System => "Sistem",
+            Category::Clock => "Clock",
+            Category::Calendar => "Calendar",
+            Category::Battery => "Battery",
+            Category::System => "System",
         }
     }
 }
@@ -67,25 +67,25 @@ impl Kind {
 
     pub fn title(self) -> &'static str {
         match self {
-            Kind::Clock => "Jam",
-            Kind::WorldClock => "Jam Dunia",
-            Kind::Calendar => "Hari Ini",
-            Kind::Month => "Bulan",
-            Kind::Digital => "Jam Digital",
+            Kind::Clock => "Clock",
+            Kind::WorldClock => "World Clock",
+            Kind::Calendar => "Today",
+            Kind::Month => "Month",
+            Kind::Digital => "Digital Clock",
             Kind::Battery => "Status",
-            Kind::System => "Monitor Sistem",
+            Kind::System => "System Monitor",
         }
     }
 
     pub fn desc(self) -> &'static str {
         match self {
-            Kind::Clock => "Lihat waktu saat ini.",
-            Kind::WorldClock => "Lihat waktu di kota-kota lain.",
-            Kind::Calendar => "Lihat hari dan tanggal hari ini.",
-            Kind::Month => "Lihat kalender bulan ini.",
-            Kind::Digital => "Lihat jam dan tanggal dalam angka.",
-            Kind::Battery => "Lihat status baterai perangkat.",
-            Kind::System => "Lihat pemakaian CPU dan memori.",
+            Kind::Clock => "See the current time.",
+            Kind::WorldClock => "See the time in other cities.",
+            Kind::Calendar => "See today's day and date.",
+            Kind::Month => "See this month's calendar.",
+            Kind::Digital => "See the time and date in digits.",
+            Kind::Battery => "See your device's battery status.",
+            Kind::System => "See CPU and memory usage.",
         }
     }
 

@@ -513,8 +513,8 @@ impl Cc {
     }
 
     fn status(&self, k: Kind) -> String {
-        let on = prefs::tr("Aktif");
-        let off = prefs::tr("Mati");
+        let on = prefs::tr("On");
+        let off = prefs::tr("Off");
         match k {
             Kind::Wifi => match (self.wifi, &self.ssid) {
                 (Some(true), Some(s)) => s.clone(),
@@ -527,12 +527,12 @@ impl Cc {
                 Some(false) => off.to_string(),
                 _ => "-".to_string(),
             },
-            Kind::Hotspot | Kind::Share => prefs::tr("Buka Pengaturan").to_string(),
+            Kind::Hotspot | Kind::Share => prefs::tr("Open Settings").to_string(),
             Kind::Battery => match nacre_platform::sys::battery() {
                 Some((p, ch)) => format!("{p}%{}", if ch { " \u{26A1}" } else { "" }),
                 None => "-".to_string(),
             },
-            Kind::Focus => prefs::tr("Fokus").to_string(),
+            Kind::Focus => prefs::tr("Focus").to_string(),
             _ => String::new(),
         }
     }
@@ -614,7 +614,7 @@ impl Cc {
                 }
             }
         }
-        let label = if self.edit { prefs::tr("Selesai") } else { prefs::tr("Edit Kontrol…") };
+        let label = if self.edit { prefs::tr("Done") } else { prefs::tr("Edit Controls…") };
         let bw = 128.0 * dpi;
         let bx = (pw - bw) / 2.0;
         let edit_btn: Rect = (bx, top + gh + 14.0 * dpi, bw, btn_h);
@@ -780,7 +780,7 @@ impl Cc {
                     let (cx, cy) = (r.0 + r.2 / 2.0, r.1 + r.3 / 2.0);
                     self.glyph(c, "\u{E8D6}", px(if small { 20.0 } else { 26.0 }), WHITE, cx, if small || p.h == 1 { cy } else { cy - 10.0 * dpi }, 0.6);
                     if !small && p.h >= 2 {
-                        self.text(c, prefs::tr("Tidak diputar"), px(12.0), 500, WHITE, r.0 + 16.0 * dpi, cy + 14.0 * dpi, r.2 - 20.0 * dpi, 0.7);
+                        self.text(c, prefs::tr("Not Playing"), px(12.0), 500, WHITE, r.0 + 16.0 * dpi, cy + 14.0 * dpi, r.2 - 20.0 * dpi, 0.7);
                     }
                 } else if small {
                     let (cx, cy) = (r.0 + r.2 / 2.0, r.1 + r.3 / 2.0);
@@ -1078,7 +1078,7 @@ impl Cc {
             }
         }
         let mk = |id: usize, label: &'static str, s: Size| MItem::action(id, &format!("{}{}", if cur == s { "\u{2713} " } else { "" }, prefs::tr(label)), true);
-        let items = vec![mk(1, "Kecil", Size::S), mk(2, "Sedang", Size::M), mk(3, "Besar", Size::L)];
+        let items = vec![mk(1, "Small", Size::S), mk(2, "Medium", Size::M), mk(3, "Large", Size::L)];
         self.menu_kind = Some(kind);
         if let Some(m) = self.menu.as_mut() {
             let _ = m.show(&self.comp, gfx, items, rect.0 + (x + pad()) as i32, rect.1 + (y + pad()) as i32);
@@ -1420,10 +1420,10 @@ impl Cc {
         let mut conts: Vec<(Rect, ContainerVisual, f32)> = Vec::new();
         let sb: Rect = (16.0 * dpi, 16.0 * dpi, side - 8.0 * dpi, 36.0 * dpi);
         let _ = self.rrect(&content, sb, 10.0 * dpi, Color { A: 60, R: 255, G: 255, B: 255 });
-        let q = if query.is_empty() { prefs::tr("Cari Kontrol").to_string() } else { g.query.clone() };
+        let q = if query.is_empty() { prefs::tr("Search Controls").to_string() } else { g.query.clone() };
         self.text(&content, &q, (13.0 * dpi) as i32, 400, WHITE, sb.0 + 12.0 * dpi, sb.1 + 9.0 * dpi, sb.2 - 20.0 * dpi, if query.is_empty() { 0.55 } else { 1.0 });
         let mut y = 66.0 * dpi;
-        let mut entries: Vec<(Option<Category>, &str)> = vec![(None, "Semua Kontrol")];
+        let mut entries: Vec<(Option<Category>, &str)> = vec![(None, "All Controls")];
         entries.extend(Category::ALL.iter().map(|c| (Some(*c), c.title())));
         for (c, title) in entries {
             let r: Rect = (12.0 * dpi, y, side, 36.0 * dpi);
@@ -1500,12 +1500,12 @@ impl Cc {
         if let Some(g) = self.gallery.as_mut() {
             g.content_h = content_h;
         }
-        self.text(&content, prefs::tr("Klik kontrol untuk menambahkannya ke Quick Panel."), (12.0 * dpi) as i32, 400, WHITE, side + 36.0 * dpi, gh - 34.0 * dpi, gw - side - 180.0 * dpi, 0.55);
+        self.text(&content, prefs::tr("Click a control to add it to Quick Panel."), (12.0 * dpi) as i32, 400, WHITE, side + 36.0 * dpi, gh - 34.0 * dpi, gw - side - 180.0 * dpi, 0.55);
         let done: Rect = (gw - 100.0 * dpi, gh - 46.0 * dpi, 84.0 * dpi, 32.0 * dpi);
         if let Ok(dc) = self.comp.CreateContainerVisual() {
             let _ = content.Children().and_then(|k| k.InsertAtTop(&dc));
             let _ = self.rrect(&dc, done, 16.0 * dpi, prefs::accent_c(255));
-            self.text(&dc, prefs::tr("Selesai"), (13.0 * dpi) as i32, 600, WHITE, done.0 + 18.0 * dpi, done.1 + 7.0 * dpi, 70.0 * dpi, 1.0);
+            self.text(&dc, prefs::tr("Done"), (13.0 * dpi) as i32, 600, WHITE, done.0 + 18.0 * dpi, done.1 + 7.0 * dpi, 70.0 * dpi, 1.0);
             conts.push((done, dc, motion::HOVER_BUTTON));
         }
         if let Some(g) = self.gallery.as_mut() {

@@ -3,15 +3,16 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Mutex, MutexGuard};
 use windows::core::{w, BOOL};
-use windows::Win32::Foundation::{HWND, LPARAM, RECT};
+use windows::Win32::Foundation::{COLORREF, HWND, LPARAM, RECT};
 use windows::Win32::UI::Accessibility::{SetWinEventHook, UnhookWinEvent, HWINEVENTHOOK};
 use windows::Win32::UI::Shell::{
     SHAppBarMessage, ABM_GETSTATE, ABM_GETTASKBARPOS, ABM_SETSTATE, APPBARDATA,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
-    EnumWindows, FindWindowW, GetClassNameW, GetWindowRect, GetWindowThreadProcessId, IsWindowVisible,
-    SetWindowPos, ShowWindow, EVENT_OBJECT_LOCATIONCHANGE, EVENT_OBJECT_SHOW, SWP_NOACTIVATE, SWP_NOSIZE,
-    SWP_NOZORDER, SW_HIDE, SW_SHOW, WINEVENT_OUTOFCONTEXT,
+    EnumWindows, FindWindowW, GetClassNameW, GetWindowLongPtrW, GetWindowRect, GetWindowThreadProcessId,
+    IsWindowVisible, SetLayeredWindowAttributes, SetWindowLongPtrW, SetWindowPos, ShowWindow,
+    EVENT_OBJECT_LOCATIONCHANGE, EVENT_OBJECT_SHOW, GWL_EXSTYLE, LWA_ALPHA, SWP_NOACTIVATE, SWP_NOSIZE, SWP_NOZORDER,
+    SW_HIDE, SW_SHOW, SW_SHOWNOACTIVATE, WINEVENT_OUTOFCONTEXT, WS_EX_LAYERED,
 };
 
 const PRIMARY_CLASS: &str = "Shell_TrayWnd";
@@ -21,6 +22,7 @@ const ABS_AUTOHIDE: i32 = 1;
 const ABS_ALWAYSONTOP: i32 = 2;
 
 static HIDDEN: AtomicBool = AtomicBool::new(false);
+static SUPPRESS_ENFORCER: AtomicBool = AtomicBool::new(false);
 
 struct Active {
     marker: Marker,
@@ -297,7 +299,7 @@ unsafe extern "system" fn enforcer(
     _thread: u32,
     _time: u32,
 ) {
-    if !is_hidden() || id_object != 0 || hwnd.0.is_null() {
+    if !is_hidden() || SUPPRESS_ENFORCER.load(Ordering::Relaxed) || id_object != 0 || hwnd.0.is_null() {
         return;
     }
     let c = class_of(hwnd);
@@ -328,5 +330,67 @@ fn remove_enforcer() {
         unsafe {
             let _ = UnhookWinEvent(HWINEVENTHOOK(h as *mut _));
         }
+    }
+}
+
+pub fn with_tray_ready_on_area<R>(area: nacre_core::display::Area, f: impl FnOnce(HWND) -> R) -> Option<R> {
+    let mons = crate::monitors::list();
+    let is_prim = mons.iter().find(|m| m.area == area).map(|m| m.primary).unwrap_or(true);
+    let tray_hwnd = if is_prim {
+        primary()?
+    } else {
+        let secs = secondaries();
+        if secs.is_empty() {
+            primary()?
+        } else {
+            let saved_match = {
+                let g = lock(&ACTIVE);
+                g.as_ref().and_then(|a| {
+                    secs.iter().copied().find(|s| {
+                        a.marker
+                            .secondary_rect(s.0 as isize)
+                            .is_some_and(|r| area.contains((r.left + r.right) / 2, (r.top + r.bottom) / 2))
+                    })
+                })
+            };
+            saved_match
+                .or_else(|| {
+                    secs.iter().copied().find(|&s| {
+                        rect_of(s).is_some_and(|r| area.contains((r.left + r.right) / 2, (r.top + r.bottom) / 2))
+                    })
+                })
+                .unwrap_or(secs[0])
+        }
+    };
+
+    if !is_hidden() {
+        return Some(f(tray_hwnd));
+    }
+
+    SUPPRESS_ENFORCER.store(true, Ordering::Relaxed);
+    let bar_h = rect_of(tray_hwnd).map(|r| (r.bottom - r.top).max(40)).unwrap_or(48);
+    unsafe {
+        let old_ex = GetWindowLongPtrW(tray_hwnd, GWL_EXSTYLE);
+        let _ = SetWindowLongPtrW(tray_hwnd, GWL_EXSTYLE, old_ex | WS_EX_LAYERED.0 as isize);
+        let _ = SetLayeredWindowAttributes(tray_hwnd, COLORREF(0), 0, LWA_ALPHA);
+        let _ = SetWindowPos(
+            tray_hwnd,
+            None,
+            area.x,
+            area.bottom() - bar_h,
+            0,
+            0,
+            SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE,
+        );
+        let _ = ShowWindow(tray_hwnd, SW_SHOWNOACTIVATE);
+        let res = f(tray_hwnd);
+        std::thread::sleep(std::time::Duration::from_millis(45));
+        let _ = ShowWindow(tray_hwnd, SW_HIDE);
+        let _ = SetWindowLongPtrW(tray_hwnd, GWL_EXSTYLE, old_ex);
+        if !is_prim {
+            let _ = SetWindowPos(tray_hwnd, None, PARK_X, PARK_X, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
+        }
+        SUPPRESS_ENFORCER.store(false, Ordering::Relaxed);
+        Some(res)
     }
 }

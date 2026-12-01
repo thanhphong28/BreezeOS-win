@@ -482,15 +482,15 @@ impl StartWin {
             }
             let ql = q.to_lowercase();
             let cmds: &[(SearchKind, &str, &str)] = &[
-                (SearchKind::Place(Place::BreezeSettings), prefs::tr("Pengaturan BreezeOS…"), "BreezeOS"),
-                (SearchKind::Place(Place::WinSettings), prefs::tr("Pengaturan Sistem…"), prefs::tr("Sistem")),
-                (SearchKind::Place(Place::Explorer), prefs::tr("Penjelajah Berkas"), prefs::tr("Sistem")),
-                (SearchKind::Place(Place::Downloads), prefs::tr("Unduhan"), prefs::tr("Berkas")),
-                (SearchKind::TaskMgr, "Task Manager", prefs::tr("Sistem")),
-                (SearchKind::Power(PowerAct::Lock), prefs::tr("Kunci Layar"), prefs::tr("Sistem")),
-                (SearchKind::Power(PowerAct::Sleep), prefs::tr("Tidur"), prefs::tr("Sistem")),
-                (SearchKind::Power(PowerAct::Restart), prefs::tr("Mulai Ulang"), prefs::tr("Sistem")),
-                (SearchKind::Power(PowerAct::Shutdown), prefs::tr("Matikan"), prefs::tr("Sistem")),
+                (SearchKind::Place(Place::BreezeSettings), prefs::tr("BreezeOS Settings…"), "BreezeOS"),
+                (SearchKind::Place(Place::WinSettings), prefs::tr("System Settings…"), prefs::tr("System")),
+                (SearchKind::Place(Place::Explorer), prefs::tr("File Explorer"), prefs::tr("System")),
+                (SearchKind::Place(Place::Downloads), prefs::tr("Downloads"), prefs::tr("File")),
+                (SearchKind::TaskMgr, "Task Manager", prefs::tr("System")),
+                (SearchKind::Power(PowerAct::Lock), prefs::tr("Lock Screen"), prefs::tr("System")),
+                (SearchKind::Power(PowerAct::Sleep), prefs::tr("Sleep"), prefs::tr("System")),
+                (SearchKind::Power(PowerAct::Restart), prefs::tr("Restart"), prefs::tr("System")),
+                (SearchKind::Power(PowerAct::Shutdown), prefs::tr("Shut Down"), prefs::tr("System")),
             ];
             for (kind, title, sub) in cmds {
                 if title.to_lowercase().contains(&ql) {
@@ -717,7 +717,7 @@ impl StartWin {
         let tx = sr.0 + 38.0 * d;
         let spx = (14.0 * d).round() as i32;
         if !typing {
-            self.text(&body, prefs::tr("Cari aplikasi, folder, sistem\u{2026}"), tx, scy, spx, 400, fg, 0.48, sr.2 - 104.0 * d);
+            self.text(&body, prefs::tr("Search apps, folders, system…"), tx, scy, spx, 400, fg, 0.48, sr.2 - 104.0 * d);
             let kpx = (11.0 * d).round() as i32;
             let kw = self.text_w("Win", kpx, 600) + 14.0 * d;
             let kr: Rect = (sr.0 + sr.2 - kw - 10.0 * d, scy - 10.5 * d, kw, 21.0 * d);
@@ -812,7 +812,7 @@ impl StartWin {
             let gw = (w - gx0 - 14.0 * d).max(160.0);
             let hdr_cy = stage_top + 20.0 * d;
             self.text(&body, prefs::tr(self.section.title()), gx0 + 4.0 * d, hdr_cy, (14.0 * d).round() as i32, 600, fg, 0.92, gw * 0.72);
-            let badge = format!("{} {}", self.grid_idxs.len(), prefs::tr("Aplikasi").to_lowercase());
+            let badge = format!("{} {}", self.grid_idxs.len(), prefs::tr("Applications").to_lowercase());
             let bw = self.text_w(&badge, (11.5 * d).round() as i32, 400);
             self.text(&body, &badge, gx0 + gw - bw - 4.0 * d, hdr_cy, (11.5 * d).round() as i32, 400, fg, 0.45, bw + 4.0);
 
@@ -892,7 +892,7 @@ impl StartWin {
             if rows.is_empty() {
                 let mcy = stage_top + stage_h / 2.0;
                 self.sym(&body, Sym::Search, w / 2.0, mcy - 14.0 * d, 26.0 * d, fg, 0.32);
-                self.text_center(&body, prefs::tr("Tidak ada hasil cocok"), w / 2.0, mcy + 16.0 * d, (13.5 * d).round() as i32, 500, fg, 0.55, w - 60.0 * d);
+                self.text_center(&body, prefs::tr("No matching items"), w / 2.0, mcy + 16.0 * d, (13.5 * d).round() as i32, 500, fg, 0.55, w - 60.0 * d);
             } else {
                 let row_h = 52.0 * d;
                 let max_vis = ((stage_h - 16.0 * d) / row_h).floor().max(1.0) as usize;
@@ -968,8 +968,8 @@ impl StartWin {
             self.text(&body, q, 46.0 * d, fcy, (13.2 * d).round() as i32, 600, fg, 0.95, w - 230.0 * d);
 
             let bpx = (12.2 * d).round() as i32;
-            let yes_lbl = prefs::tr("Konfirmasi");
-            let no_lbl = prefs::tr("Batal");
+            let yes_lbl = prefs::tr("Confirm");
+            let no_lbl = prefs::tr("Cancel");
             let yw = self.text_w(yes_lbl, bpx, 600) + 26.0 * d;
             let nw = self.text_w(no_lbl, bpx, 500) + 24.0 * d;
             let yr: Rect = (w - yw - 16.0 * d, fcy - 15.0 * d, yw, 30.0 * d);

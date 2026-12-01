@@ -35,12 +35,12 @@ impl Mode {
 
     pub fn title(self) -> &'static str {
         match self {
-            Mode::Search => "Quick Search",
-            Mode::Apps => "Aplikasi",
-            Mode::Files => "Berkas Saya",
-            Mode::Actions => "Aksi",
-            Mode::Clipboard => "Papan Klip",
-            Mode::Tasks => "Tugas",
+            Mode::Search => "BreezeSearch",
+            Mode::Apps => "Applications",
+            Mode::Files => "Files",
+            Mode::Actions => "Actions",
+            Mode::Clipboard => "Clipboard",
+            Mode::Tasks => "Tasks",
         }
     }
 }
@@ -53,21 +53,21 @@ pub struct ActionDef {
 }
 
 pub const ACTIONS: &[ActionDef] = &[
-    ActionDef { id: "note", title: "Buat Catatan", app: "Notepad", default_key: "nn" },
-    ActionDef { id: "timer", title: "Mulai Timer", app: "Jam", default_key: "tm" },
-    ActionDef { id: "email", title: "Kirim Email", app: "Email", default_key: "" },
-    ActionDef { id: "screenshot", title: "Ambil Tangkapan Layar", app: "Snipping Tool", default_key: "ss" },
-    ActionDef { id: "lock", title: "Kunci Layar", app: "Sistem", default_key: "lk" },
-    ActionDef { id: "desktop", title: "Tampilkan Desktop", app: "Sistem", default_key: "" },
-    ActionDef { id: "dark", title: "Ganti Mode Gelap", app: "BreezeOS", default_key: "dm" },
-    ActionDef { id: "stage", title: "Nyalakan/Matikan Scene", app: "BreezeOS", default_key: "sm" },
+    ActionDef { id: "note", title: "Create Note", app: "Notepad", default_key: "nn" },
+    ActionDef { id: "timer", title: "Start Timer", app: "HRS", default_key: "tm" },
+    ActionDef { id: "email", title: "Send Email", app: "Email", default_key: "" },
+    ActionDef { id: "screenshot", title: "Take Screenshot", app: "Snipping Tool", default_key: "ss" },
+    ActionDef { id: "lock", title: "Lock Screen", app: "System", default_key: "lk" },
+    ActionDef { id: "desktop", title: "Show Desktop", app: "System", default_key: "" },
+    ActionDef { id: "dark", title: "Toggle Dark Mode", app: "BreezeOS", default_key: "dm" },
+    ActionDef { id: "stage", title: "Toggle Scene", app: "BreezeOS", default_key: "sm" },
     ActionDef { id: "mission", title: "Overview", app: "BreezeOS", default_key: "mc" },
-    ActionDef { id: "calc", title: "Buka Kalkulator", app: "Kalkulator", default_key: "ca" },
-    ActionDef { id: "taskmgr", title: "Buka Task Manager", app: "Sistem", default_key: "" },
-    ActionDef { id: "settings", title: "Buka Pengaturan Windows", app: "Pengaturan", default_key: "st" },
-    ActionDef { id: "qr", title: "Buat QR dari Papan Klip", app: "BreezeOS", default_key: "qr" },
-    ActionDef { id: "pick", title: "Ambil Warna dari Layar", app: "BreezeOS", default_key: "cw" },
-    ActionDef { id: "clearclip", title: "Hapus Riwayat Papan Klip", app: "BreezeOS", default_key: "" },
+    ActionDef { id: "calc", title: "Open Calculator", app: "Calculator", default_key: "ca" },
+    ActionDef { id: "taskmgr", title: "Open Task Manager", app: "System", default_key: "" },
+    ActionDef { id: "settings", title: "Open Windows Settings", app: "Settings", default_key: "st" },
+    ActionDef { id: "qr", title: "Make a QR code from the clipboard", app: "BreezeOS", default_key: "qr" },
+    ActionDef { id: "pick", title: "Pick a colour from the screen", app: "BreezeOS", default_key: "cw" },
+    ActionDef { id: "clearclip", title: "Clear Clipboard History", app: "BreezeOS", default_key: "" },
 ];
 
 pub fn parse_quick_keys(text: &str) -> HashMap<String, String> {
@@ -148,9 +148,9 @@ mod tests {
         let t = |a: &ActionDef| a.title.to_string();
         let r = rank_actions("nn", &user, &t);
         assert_eq!(ACTIONS[r[0]].id, "note");
-        let r = rank_actions("kunci", &user, &t);
+        let r = rank_actions("lock", &user, &t);
         assert_eq!(ACTIONS[r[0]].id, "lock");
-        let r = rank_actions("pengaturan", &user, &t);
+        let r = rank_actions("settings", &user, &t);
         assert!(r.iter().any(|i| ACTIONS[*i].id == "settings"));
         assert_eq!(rank_actions("", &user, &t).len(), ACTIONS.len());
         assert!(rank_actions("zzzzqq", &user, &t).is_empty());

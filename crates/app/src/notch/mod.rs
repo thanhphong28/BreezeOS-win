@@ -891,7 +891,7 @@ impl Notch {
                 timer(self.hwnd, T_SEND, 30_000);
             }
             Err(e) => {
-                log::line("kirim", &format!("gagal memulai: {e}"));
+                log::line("Send", &format!("gagal memulai: {e}"));
                 self.send_err = true;
             }
         }
@@ -908,7 +908,7 @@ impl Notch {
 
     fn stop_send(&mut self) {
         if self.send.take().is_some() {
-            log::line("kirim", "sesi diakhiri");
+            log::line("Send", "sesi diakhiri");
         }
         self.send_err = false;
         kill(self.hwnd, T_SEND);
@@ -934,7 +934,7 @@ impl Notch {
         let n = s.names.len();
         if s.prog.files_done >= n && !s.prog.active && s.done_at.is_none() && s.prog.sent > 0 {
             s.done_at = Some(Instant::now());
-            log::line("kirim", &format!("{n} berkas terkirim"));
+            log::line("Send", &format!("{n} berkas terkirim"));
             timer(self.hwnd, T_SENDDONE, nacre_core::notch::download::DONE_LINGER_MS);
         } else if s.prog.active {
             s.done_at = None;
@@ -1078,7 +1078,7 @@ impl Notch {
             if self.dl.is_some() {
                 self.dl_done = None;
             } else if let Some(f) = s.finished {
-                log::line("unduhan", &format!("selesai ({:?})", f.source));
+                log::line("Downloads", &format!("selesai ({:?})", f.source));
                 self.dl_done = Some(f);
                 timer(self.hwnd, T_DLDONE, nacre_core::notch::download::DONE_LINGER_MS);
             }
@@ -1409,15 +1409,15 @@ impl Notch {
         let send = match &self.send {
             Some(ss) => {
                 let n = ss.names.len();
-                let title = if n == 1 { ss.names[0].clone() } else { format!("{} {}", crate::prefs::tr("Kirim"), views::count_text(n)) };
+                let title = if n == 1 { ss.names[0].clone() } else { format!("{} {}", crate::prefs::tr("Send"), views::count_text(n)) };
                 let frac = nacre_core::notch::send::fraction(ss.prog.sent, ss.prog.total);
                 let done = ss.done_at.is_some() && !ss.prog.active;
                 let status = if done {
-                    format!("{} \u{2713}", crate::prefs::tr("Terkirim"))
+                    format!("{} \u{2713}", crate::prefs::tr("Sent"))
                 } else if ss.prog.active || ss.prog.sent > 0 {
-                    format!("{} {}%", crate::prefs::tr("Mengirim"), (frac * 100.0).floor() as u32)
+                    format!("{} {}%", crate::prefs::tr("Sending"), (frac * 100.0).floor() as u32)
                 } else {
-                    crate::prefs::tr("Menunggu HP\u{2026}").to_string()
+                    crate::prefs::tr("Waiting for phone…").to_string()
                 };
                 Some(views::SendView { qr: ss.qr.as_ref(), qr_px: ss.qr_px, title, status, frac, done, error: false })
             }
@@ -1608,7 +1608,7 @@ impl Notch {
             let parsed = a.text.map(|t| nacre_core::notch::lyrics::parse(&t)).filter(|l| !l.is_empty());
             self.lyr_state = if parsed.is_some() { LyrState::Ready } else { LyrState::Missing };
             self.lyr_lrclib = a.source == nacre_platform::lyrics::Source::Lrclib;
-            log::line("lirik", &format!("{:?} sumber={:?} baris={}", self.lyr_state, a.source, parsed.as_ref().map_or(0, |l| l.lines.len())));
+            log::line("Lyrics", &format!("{:?} sumber={:?} baris={}", self.lyr_state, a.source, parsed.as_ref().map_or(0, |l| l.lines.len())));
             self.lyr = parsed;
             self.lyr_idx = None;
         }
@@ -1895,12 +1895,12 @@ impl Notch {
         }
         let tr = crate::prefs::tr;
         let items = vec![
-            MItem::action(1, tr("Buka"), true),
-            MItem::action(2, tr("Tampilkan di folder"), true),
-            MItem::action(3, tr("Salin jalur"), true),
-            MItem::action(5, tr("Kirim ke HP"), crate::prefs::get().notch_send),
+            MItem::action(1, tr("Open"), true),
+            MItem::action(2, tr("Show in folder"), true),
+            MItem::action(3, tr("Copy path"), true),
+            MItem::action(5, tr("Send to phone"), crate::prefs::get().notch_send),
             MItem::separator(),
-            MItem::action(4, tr("Hapus dari Rak"), true),
+            MItem::action(4, tr("Remove from Shelf"), true),
         ];
         self.menu_item = Some(i);
         let (wx, wy) = (self.win_x(), self.area.y);
@@ -2030,9 +2030,9 @@ impl Notch {
             let lang = crate::tasks::lang();
             let now = self.now_ms();
             let s = crate::prefs::get();
-            let title = crate::prefs::tr("Pengingat");
+            let title = crate::prefs::tr("Reminder");
             for t in &fired {
-                log::line("tugas", &format!("pengingat #{} jatuh tempo", t.id));
+                log::line("Tasks", &format!("pengingat #{} jatuh tempo", t.id));
                 let label = t.due.map(|d| nacre_core::todo::due_label_lang(d, crate::tasks::now(), lang)).unwrap_or_default();
                 if s.pill_reminders {
                     self.pills.push(PillKind::Reminder, &format!("todo:{}", t.id), &t.text, &label, now, None);
@@ -2371,9 +2371,9 @@ impl Notch {
             return;
         }
         q.busy = Some(i);
-        q.status = tr("Sedang diproses\u{2026}").to_string();
+        q.status = tr("Working…").to_string();
         let paths = q.paths.clone();
-        let (small, archive) = (tr("kecil").to_string(), tr("Arsip").to_string());
+        let (small, archive) = (tr("Small").to_string(), tr("Archive").to_string());
         let hw = self.hwnd.0 as isize;
         std::thread::spawn(move || {
             let r = nacre_platform::quickops::run(op, &paths, &small, &archive);
@@ -2390,11 +2390,11 @@ impl Notch {
             Ok(files) => {
                 let first = files.first().and_then(|f| f.file_name()).map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
                 let sub = if files.len() > 1 { format!("{first} +{}", files.len() - 1) } else { first };
-                (tr("Selesai").to_string(), sub)
+                (tr("Done").to_string(), sub)
             }
-            Err(e) => (tr("Gagal").to_string(), e.clone()),
+            Err(e) => (tr("Failed").to_string(), e.clone()),
         };
-        log::line("aksi", &format!("{title}: {sub}"));
+        log::line("Actions", &format!("{title}: {sub}"));
         if let Some(q) = self.quick.as_mut() {
             q.busy = None;
             q.status = format!("{title} \u{00B7} {sub}");
@@ -2413,7 +2413,7 @@ impl Notch {
         });
         if surf.is_none() {
             let now = self.now_ms();
-            self.pills.push(PillKind::Info, "qr", tr("Teks terlalu panjang untuk QR"), "", now, Some(5000));
+            self.pills.push(PillKind::Info, "qr", tr("Text is too long for a QR code"), "", now, Some(5000));
             self.sync_pills();
             return;
         }
@@ -2567,10 +2567,10 @@ impl Notch {
             if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(Self::focus_log_file()) {
                 let _ = f.write_all(nacre_core::focus::log_line(e).as_bytes());
             }
-            let sub = if p.break_mins[cat] > 0 { format!("{} {} {}", tr("Istirahat"), p.break_mins[cat], tr("menit")) } else { tr("Siap untuk sesi berikutnya").to_string() };
-            (format!("{} {}", names[cat], tr("selesai")), sub)
+            let sub = if p.break_mins[cat] > 0 { format!("{} {} {}", tr("Break"), p.break_mins[cat], tr("minutes")) } else { tr("Ready for the next session").to_string() };
+            (format!("{} {}", names[cat], tr("Done")), sub)
         } else {
-            (tr("Istirahat selesai").to_string(), format!("{} {}", tr("Lanjut"), names[cat]))
+            (tr("Break is over").to_string(), format!("{} {}", tr("Next:"), names[cat]))
         };
         match self.session.finish(p.focus_mins[cat], p.break_mins[cat]) {
             Next::StartBreak(_) => {
@@ -2718,7 +2718,7 @@ impl Notch {
                     return;
                 }
                 if let Some(id) = crate::tasks::with(|l| l.add(&t, crate::tasks::now())) {
-                    log::line("tugas", &format!("tugas #{id} ditambahkan dari Visor"));
+                    log::line("Tasks", &format!("tugas #{id} ditambahkan dari Visor"));
                     crate::tasks::changed();
                 }
             }
@@ -2811,7 +2811,7 @@ impl Notch {
             } else {
                 timer(self.hwnd, T_HIDEWIN, 550);
             }
-            log::line("notch", "sembunyi");
+            log::line("notch", "Hidden");
         } else if self.shot_hide {
             kill(self.hwnd, T_HIDEWIN);
             if let Some(sh) = &self.shadow {
@@ -2832,7 +2832,7 @@ impl Notch {
                 sh.stage_y(0.0, 0.8, 90);
             }
             self.body.stage_y(0.0, 0.8, 90);
-            log::line("notch", "tampil");
+            log::line("notch", "Shown");
         }
     }
 
@@ -3053,7 +3053,7 @@ impl Notch {
             T_SEND => {
                 let idle = self.send.as_ref().is_some_and(|s| !s.prog.active && s.last.elapsed() > SEND_IDLE);
                 if idle {
-                    log::line("kirim", "sesi menganggur 15 menit");
+                    log::line("Send", "sesi menganggur 15 menit");
                     self.stop_send();
                 } else if self.send.is_some() {
                     timer(self.hwnd, T_SEND, 30_000);
@@ -3087,7 +3087,7 @@ impl Notch {
                 if let Ok(t) = std::env::var("NACRE_TEST_OPEN") {
                     let tab = match t.as_str() {
                         "shelf" => Tab::Shelf,
-                        "timer" => Tab::Timer,
+                        "Timer" => Tab::Timer,
                         "todo" => Tab::Todo,
                         _ => Tab::Play,
                     };
@@ -3143,7 +3143,7 @@ fn after_drop(paths: &[String], zone: usize) {
         return;
     }
     if zone == 2 {
-        let Some(dir) = nacre_platform::pick::folder(crate::prefs::tr("Salin ke folder")) else { return };
+        let Some(dir) = nacre_platform::pick::folder(crate::prefs::tr("Copy to folder")) else { return };
         let from: Vec<u16> = paths.iter().flat_map(|p| p.encode_utf16().chain(std::iter::once(0))).chain(std::iter::once(0)).collect();
         let to: Vec<u16> = dir.encode_utf16().chain([0, 0]).collect();
         let mut op = windows::Win32::UI::Shell::SHFILEOPSTRUCTW {

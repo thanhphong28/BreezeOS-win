@@ -11,10 +11,10 @@ impl Tab {
 
     pub fn title(self) -> &'static str {
         match self {
-            Tab::Play => "Putar",
-            Tab::Shelf => "Rak",
+            Tab::Play => "Play",
+            Tab::Shelf => "Shelf",
             Tab::Timer => "Timer",
-            Tab::Todo => "Tugas",
+            Tab::Todo => "Tasks",
         }
     }
 }

@@ -377,117 +377,62 @@ pub fn spawn(notify: impl Fn() + Send + 'static) -> Watcher {
     }
 }
 
-fn is_notif_host(exe: &str) -> bool {
-    exe.rsplit(['\\', '/'])
-        .next()
-        .is_some_and(|n| n.eq_ignore_ascii_case("ShellExperienceHost.exe") || n.eq_ignore_ascii_case("ShellHost.exe"))
-}
-
-fn flyout_core_windows() -> Vec<(isize, i32, i32, i32, i32)> {
-    use windows::Win32::Foundation::{HWND, LPARAM, RECT};
-    use windows_core::BOOL;
-    use windows::Win32::UI::WindowsAndMessaging::{
-        EnumWindows, GetClassNameW, GetWindowRect, GetWindowThreadProcessId, IsWindowVisible,
+fn invoke_taskbar_clock(tray_hwnd: windows::Win32::Foundation::HWND) -> bool {
+    use windows::core::w;
+    use windows::Win32::System::Com::{CoCreateInstance, CLSCTX_INPROC_SERVER};
+    use windows::Win32::UI::Accessibility::{
+        CUIAutomation, IUIAutomation, IUIAutomationInvokePattern, TreeScope_Descendants, UIA_InvokePatternId,
     };
+    use windows::Win32::UI::WindowsAndMessaging::FindWindowExW;
 
-    unsafe extern "system" fn each(hwnd: HWND, lp: LPARAM) -> BOOL {
-        if !IsWindowVisible(hwnd).as_bool() {
-            return BOOL(1);
-        }
-        let mut buf = [0u16; 64];
-        let n = GetClassNameW(hwnd, &mut buf);
-        let cls = String::from_utf16_lossy(&buf[..n.max(0) as usize]);
-        if cls == "Windows.UI.Core.CoreWindow" {
-            let mut pid = 0u32;
-            GetWindowThreadProcessId(hwnd, Some(&mut pid));
-            if pid != 0 && crate::wins::enumerate::exe_path_of_pid(pid).is_some_and(|p| is_notif_host(&p)) {
-                let mut r = RECT::default();
-                if GetWindowRect(hwnd, &mut r).is_ok() {
-                    let (w, h) = (r.right - r.left, r.bottom - r.top);
-                    if w >= 240 && h >= 240 {
-                        let out = &mut *(lp.0 as *mut Vec<(isize, i32, i32, i32, i32)>);
-                        out.push((hwnd.0 as isize, r.left, r.top, w, h));
+    unsafe {
+        let bridge = FindWindowExW(
+            Some(tray_hwnd),
+            None,
+            w!("Windows.UI.Composition.DesktopWindowContentBridge"),
+            None,
+        )
+        .unwrap_or(tray_hwnd);
+        let Ok(uia) = CoCreateInstance::<_, IUIAutomation>(&CUIAutomation, None, CLSCTX_INPROC_SERVER) else {
+            return false;
+        };
+        let Ok(root) = uia.ElementFromHandle(bridge) else {
+            return false;
+        };
+        let Ok(cond) = uia.CreateTrueCondition() else {
+            return false;
+        };
+        let Ok(arr) = root.FindAll(TreeScope_Descendants, &cond) else {
+            return false;
+        };
+        let n = arr.Length().unwrap_or(0);
+        for i in 0..n {
+            if let Ok(el) = arr.GetElement(i) {
+                if let Ok(cls) = el.CurrentClassName() {
+                    if cls.to_string() == "SystemTray.OmniButton" {
+                        if let Ok(pat) = el.GetCurrentPattern(UIA_InvokePatternId) {
+                            if let Ok(inv) = pat.cast::<IUIAutomationInvokePattern>() {
+                                return inv.Invoke().is_ok();
+                            }
+                        }
                     }
                 }
             }
         }
-        BOOL(1)
+        false
     }
-
-    let mut out = Vec::new();
-    unsafe {
-        let _ = EnumWindows(Some(each), LPARAM(&mut out as *mut Vec<_> as isize));
-    }
-    out
 }
 
-pub fn open_notification_center_on(area: nacre_core::display::Area, bar_h: i32) {
-    let before = flyout_core_windows();
-    if let Some(&(hwnd, x, y, cw, ch)) = before.iter().max_by_key(|&&(_, _, _, w, h)| w * h) {
-        if !area.contains(x + cw / 2, y + ch / 2) {
-            let nx = (area.right() - cw - 12).max(area.x + 8);
-            let ny = (area.bottom() - ch - 12).max(area.y + bar_h + 4);
-            unsafe {
-                use windows::Win32::Foundation::HWND;
-                use windows::Win32::UI::WindowsAndMessaging::{
-                    SetWindowPos, HWND_TOPMOST, SWP_ASYNCWINDOWPOS, SWP_NOACTIVATE, SWP_NOSIZE,
-                };
-                let _ = SetWindowPos(
-                    HWND(hwnd as *mut _),
-                    Some(HWND_TOPMOST),
-                    nx,
-                    ny,
-                    0,
-                    0,
-                    SWP_NOSIZE | SWP_NOACTIVATE | SWP_ASYNCWINDOWPOS,
-                );
-            }
-            return;
-        }
-    }
-
-    let before_ids: Vec<isize> = before.into_iter().map(|(h, ..)| h).collect();
-    crate::keys::chord(&[crate::keys::WIN, 0x4E]);
+pub fn open_notification_center_on(area: nacre_core::display::Area, _bar_h: i32) {
     std::thread::spawn(move || {
-        use windows::Win32::Foundation::HWND;
-        use windows::Win32::UI::WindowsAndMessaging::{
-            GetWindowRect, IsWindowVisible, SetWindowPos, HWND_TOPMOST, SWP_ASYNCWINDOWPOS, SWP_NOACTIVATE, SWP_NOSIZE,
-        };
-        let mut locked_hwnd: Option<isize> = None;
-        for _ in 0..60 {
-            std::thread::sleep(Duration::from_millis(15));
-            let now = flyout_core_windows();
-            if let Some(&(hwnd, ..)) = now.iter().find(|(h, ..)| !before_ids.contains(h)) {
-                locked_hwnd = Some(hwnd);
-                break;
-            }
+        use windows::Win32::System::Com::CoUninitialize;
+        let com = unsafe { CoInitializeEx(None, COINIT_MULTITHREADED).is_ok() };
+        let ok = crate::shell::taskbar::with_tray_ready_on_area(area, invoke_taskbar_clock).unwrap_or(false);
+        if !ok {
+            crate::keys::chord(&[crate::keys::WIN, 0x4E]);
         }
-        let Some(hwnd_raw) = locked_hwnd else { return };
-        let hwnd = HWND(hwnd_raw as *mut _);
-        for _ in 0..22 {
-            unsafe {
-                if !IsWindowVisible(hwnd).as_bool() {
-                    break;
-                }
-                let mut r = windows::Win32::Foundation::RECT::default();
-                if GetWindowRect(hwnd, &mut r).is_ok() {
-                    let (cw, ch) = (r.right - r.left, r.bottom - r.top);
-                    if cw >= 240 && ch >= 240 && !area.contains(r.left + cw / 2, r.top + ch / 2) {
-                        let nx = (area.right() - cw - 12).max(area.x + 8);
-                        let ny = (area.bottom() - ch - 12).max(area.y + bar_h + 4);
-                        let _ = SetWindowPos(
-                            hwnd,
-                            Some(HWND_TOPMOST),
-                            nx,
-                            ny,
-                            0,
-                            0,
-                            SWP_NOSIZE | SWP_NOACTIVATE | SWP_ASYNCWINDOWPOS,
-                        );
-                    }
-                }
-            }
-            std::thread::sleep(Duration::from_millis(15));
+        if com {
+            unsafe { CoUninitialize() };
         }
     });
 }

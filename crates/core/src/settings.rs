@@ -31,8 +31,8 @@ impl Reveal {
 
     pub fn title(self) -> &'static str {
         match self {
-            Reveal::Quick => "Cepat",
-            Reveal::Calm => "Santai",
+            Reveal::Quick => "Quick",
+            Reveal::Calm => "Relaxed",
         }
     }
 
@@ -1389,7 +1389,7 @@ dock_margin=900");
         let again = Settings::parse(&s.serialize());
         assert_eq!((again.notch_idle, again.greet_name, again.greet_text), (1, s.greet_name, s.greet_text));
         assert_eq!(Settings::default().notch_idle, 0);
-        assert_eq!(Settings::parse(&Settings::parse("notch_idle=2\n").serialize()).notch_idle, 2, "musik & lirik");
+        assert_eq!(Settings::parse(&Settings::parse("notch_idle=2\n").serialize()).notch_idle, 2, "Music & lyrics");
         assert_eq!(Settings::parse("notch_idle=9\n").notch_idle, 2);
         let d = Settings::default();
         assert!(d.lyrics_compact && d.lyrics_online, "lirik online aktif bawaan (keputusan pengguna)");

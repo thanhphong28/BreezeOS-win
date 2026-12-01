@@ -43,13 +43,13 @@ impl Item {
 
     pub fn title(self) -> &'static str {
         match self {
-            Item::Greeting => "Sapaan",
-            Item::Clock => "Jam",
-            Item::Date => "Tanggal",
-            Item::Battery => "Baterai",
-            Item::System => "Status sistem",
+            Item::Greeting => "Greeting",
+            Item::Clock => "HRS",
+            Item::Date => "Date",
+            Item::Battery => "Battery",
+            Item::System => "System status",
             Item::Wifi => "Wi-Fi",
-            Item::Agenda => "Agenda berikutnya",
+            Item::Agenda => "Next event",
         }
     }
 }

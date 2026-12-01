@@ -316,7 +316,7 @@ fn open_fullscreen(area: Area) {
                 });
             }
         }
-        Err(e) => log::line("apps", &format!("gagal buka layar penuh: {e}")),
+        Err(e) => log::line("Apps", &format!("gagal buka layar penuh: {e}")),
     }
 }
 
@@ -865,7 +865,7 @@ impl FullApps {
         let scy = sr.1 + sr.3 / 2.0;
         let spx = (13.6 * d).round() as i32;
         if !typing {
-            let label = prefs::tr("Cari Aplikasi");
+            let label = prefs::tr("Search Applications");
             let lw = (measure(label, &Style { px: spx, weight: 400 }).0 as f32 + 2.0).min(pill_w - 86.0 * d);
             let group_w = 18.0 * d + lw;
             let gx = sr.0 + (sr.2 - 28.0 * d - group_w) / 2.0;
@@ -918,7 +918,7 @@ impl FullApps {
                 let _ = track.Children().and_then(|k| k.InsertAtTop(&empty_vis));
                 let cy = m.grid_top + m.grid_h * 0.44;
                 self.sym(&empty_vis, Sym::Search, w / 2.0, cy - 16.0 * d, 32.0 * d, fg, 0.36);
-                self.text_center_shadow(&empty_vis, prefs::tr("Tidak ada hasil cocok"), w / 2.0, cy + 20.0 * d, (15.0 * d).round() as i32, 500, 0.72, w * 0.6);
+                self.text_center_shadow(&empty_vis, prefs::tr("No matching items"), w / 2.0, cy + 20.0 * d, (15.0 * d).round() as i32, 500, 0.72, w * 0.6);
             }
             return;
         }

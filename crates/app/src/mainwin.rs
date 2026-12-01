@@ -44,7 +44,7 @@ pub fn watch_displays(hwnd: HWND) {
 fn displays_changed() {
     let list = nacre_platform::monitors::list();
     let desc: Vec<String> = list.iter().map(|m| format!("{}x{}@({},{}) dpi={}{}", m.area.w, m.area.h, m.area.x, m.area.y, m.dpi, if m.primary { " utama" } else { "" })).collect();
-    nacre_platform::log::line("layar", &format!("{} layar: {}", list.len(), desc.join(", ")));
+    nacre_platform::log::line("Display", &format!("{} layar: {}", list.len(), desc.join(", ")));
     crate::prefs::broadcast();
 }
 const TRAY_TRIES: u32 = 30;
@@ -233,10 +233,10 @@ fn show_menu(hwnd: HWND) {
         let Ok(menu) = CreatePopupMenu() else { return };
         let check = if taskbar::is_hidden() { MF_CHECKED } else { MF_UNCHECKED };
         let tr = |s: &'static str| windows::core::HSTRING::from(crate::prefs::tr(s));
-        let _ = AppendMenuW(menu, MF_STRING | MF_DEFAULT, ID_SETTINGS, &tr("Pengaturan BreezeOS…"));
-        let _ = AppendMenuW(menu, MF_STRING | check, ID_TOGGLE_TASKBAR, &tr("Sembunyikan taskbar Windows"));
+        let _ = AppendMenuW(menu, MF_STRING | MF_DEFAULT, ID_SETTINGS, &tr("BreezeOS Settings…"));
+        let _ = AppendMenuW(menu, MF_STRING | check, ID_TOGGLE_TASKBAR, &tr("Hide the Windows taskbar"));
         let _ = AppendMenuW(menu, MF_SEPARATOR, 0, PCWSTR::null());
-        let _ = AppendMenuW(menu, MF_STRING, ID_QUIT, &tr("Keluar dari BreezeOS"));
+        let _ = AppendMenuW(menu, MF_STRING, ID_QUIT, &tr("Quit BreezeOS"));
         let mut pt = POINT::default();
         let _ = GetCursorPos(&mut pt);
         let _ = SetForegroundWindow(hwnd);

@@ -132,7 +132,7 @@ pub fn import(path: &Path) {
 
 pub fn export() -> Option<PathBuf> {
     let s = crate::prefs::get();
-    let name = crate::prefs::tr("Tampilanku");
+    let name = crate::prefs::tr("My look");
     let to = free_name(name);
     let shown = to.file_stem().map(|n| n.to_string_lossy().to_string()).unwrap_or_else(|| name.to_string());
     std::fs::write(&to, community::export(&s, &shown, "")).ok()?;

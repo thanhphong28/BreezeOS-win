@@ -132,7 +132,7 @@ fn hook(ev: u32, hwnd: isize) {
 pub fn init(comp: &Compositor) -> windows_core::Result<()> {
     let n = park::restore_file(&parked_file());
     if n > 0 {
-        log::line("stage", &format!("{n} jendela terparkir dari sesi lalu dikembalikan"));
+        log::line("Stage", &format!("{n} jendela terparkir dari sesi lalu dikembalikan"));
     }
     unsafe {
         let hi: HINSTANCE = GetModuleHandleW(None)?.into();
@@ -237,7 +237,7 @@ pub fn shot_for(app: &str) -> Option<Bitmap> {
 }
 
 pub fn bring_app(path: &str) {
-    log::line("stage", &format!("bring {path}"));
+    log::line("Stage", &format!("bring {path}"));
     with(|s| s.focus_app(&key_of(path), 0));
 }
 
@@ -301,7 +301,7 @@ impl St {
         let p = prefs::get();
         self.model = Stage { max: p.stage_count as usize, ..Default::default() };
         self.cfg = (p.stage_right, p.stage_size, p.stage_gap, p.stage_count, p.stage_titles as u8);
-        log::line("stage", "aktif");
+        log::line("Stage", "On");
         self.refresh();
         self.apply_icons();
         unsafe {
@@ -335,7 +335,7 @@ impl St {
         self.destroy_strip();
         self.shots.clear();
         self.model = Stage::default();
-        log::line("stage", "nonaktif");
+        log::line("Stage", "nonaktif");
     }
 
     fn apply_icons(&self) {
@@ -493,7 +493,7 @@ impl St {
                     } else {
                         park::unpark(&p);
                         if !self.refused.contains(app) {
-                            log::line("stage", &format!("{app} menolak diparkir; tidak dikelola"));
+                            log::line("Stage", &format!("{app} menolak diparkir; tidak dikelola"));
                             self.refused.push(app.clone());
                             refused_now = true;
                         }
@@ -619,7 +619,7 @@ impl St {
                 }
             }
             Err(e) => {
-                log::line("stage", &format!("animasi gagal: {e}"));
+                log::line("Stage", &format!("animasi gagal: {e}"));
                 self.reveal_hold();
                 self.unpark_apps(&show);
                 if activate != 0 {
@@ -860,7 +860,7 @@ impl St {
             Ok(())
         };
         if let Err(e) = go(strip) {
-            log::line("stage", &format!("strip gagal: {e}"));
+            log::line("Stage", &format!("strip gagal: {e}"));
             return;
         }
         if let Some(e) = &self.edge {
@@ -898,7 +898,7 @@ impl St {
                 Ok(c) => {
                     self.live.insert(app, c);
                 }
-                Err(e) => log::line("stage", &format!("tangkapan hidup gagal untuk {app}: {e}")),
+                Err(e) => log::line("Stage", &format!("tangkapan hidup gagal untuk {app}: {e}")),
             }
         }
         self.apply_live_brushes();
@@ -923,7 +923,7 @@ impl St {
         }
         let Some(lg) = self.live_gfx.as_ref() else { return };
         if lg.lost() {
-            log::line("stage", "perangkat grafis tangkapan hidup hilang, dibuat ulang");
+            log::line("Stage", "perangkat grafis tangkapan hidup hilang, dibuat ulang");
             self.live.clear();
             self.live_gfx = None;
             self.sync_live();

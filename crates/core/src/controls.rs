@@ -60,12 +60,12 @@ impl Category {
 
     pub fn title(self) -> &'static str {
         match self {
-            Category::Connectivity => "Konektivitas",
-            Category::Display => "Layar & Kecerahan",
-            Category::Sound => "Suara",
+            Category::Connectivity => "Connectivity",
+            Category::Display => "Display & Brightness",
+            Category::Sound => "Sound",
             Category::Media => "Playing",
-            Category::Battery => "Baterai",
-            Category::Utilities => "Utilitas",
+            Category::Battery => "Battery",
+            Category::Utilities => "Utilities",
         }
     }
 }
@@ -124,21 +124,21 @@ impl Kind {
             Kind::Wifi => "Wi-Fi",
             Kind::Bluetooth => "Bluetooth",
             Kind::Hotspot => "Hotspot",
-            Kind::Share => "Berbagi Terdekat",
-            Kind::Airplane => "Mode Pesawat",
+            Kind::Share => "Nearby",
+            Kind::Airplane => "Airplane Mode",
             Kind::NowPlaying => "Playing",
-            Kind::Stage => "Scene",
-            Kind::Mirror => "Pencerminan Layar",
-            Kind::Focus => "Fokus",
-            Kind::DarkMode => "Mode Gelap",
-            Kind::Screenshot => "Tangkapan Layar",
-            Kind::Display => "Layar",
-            Kind::Sound => "Suara",
-            Kind::Battery => "Baterai",
-            Kind::Lock => "Kunci Layar",
+            Kind::Stage => "Breeze Scene",
+            Kind::Mirror => "Screen Mirroring",
+            Kind::Focus => "Focus",
+            Kind::DarkMode => "Dark Mode",
+            Kind::Screenshot => "Screenshot",
+            Kind::Display => "Display",
+            Kind::Sound => "Sound",
+            Kind::Battery => "Battery",
+            Kind::Lock => "Lock Screen",
             Kind::Mission => "Overview",
-            Kind::Apps => "Aplikasi",
-            Kind::Calculator => "Kalkulator",
+            Kind::Apps => "Applications",
+            Kind::Calculator => "Calculator",
             Kind::Timer => "Timer",
         }
     }

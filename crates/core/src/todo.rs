@@ -53,22 +53,22 @@ fn span(tok: &str) -> Option<i64> {
     let unit = &lower[digits.len()..];
     let n = digits.parse::<i64>().ok().filter(|n| *n > 0 && *n <= 10_000)?;
     match unit {
-        "m" | "mnt" | "min" | "menit" | "p" | "ph" | "phut" | "phút" => Some(n),
-        "j" | "jam" | "h" | "hr" | "hour" | "hours" | "g" | "gio" | "giờ" => Some(n * 60),
+        "m" | "min" | "mins" | "p" | "ph" | "phut" | "phút" => Some(n),
+        "h" | "hr" | "hour" | "hours" | "g" | "gio" | "giờ" => Some(n * 60),
         _ => None,
     }
 }
 
 pub fn parse(input: &str, now: Civil) -> (String, Option<i64>) {
     let mut words: Vec<&str> = input.split_whitespace().collect();
-    if words.first().is_some_and(|w| matches!(w.to_lowercase().as_str(), "ingatkan" | "remind" | "reminder" | "pengingat" | "nhac" | "nhắc")) {
+    if words.first().is_some_and(|w| matches!(w.to_lowercase().as_str(), "remind" | "reminder" | "nhac" | "nhắc")) {
         words.remove(0);
     }
     let now_m = now.minutes();
     let mut due = None;
     let first = words.first().map(|w| w.to_lowercase());
     match first.as_deref() {
-        Some("besok") | Some("tomorrow") | Some("mai") => {
+        Some("tomorrow") | Some("mai") => {
             if let Some((h, m)) = words.get(1).and_then(|w| hhmm(w)) {
                 due = Some((days_from_civil(now.year, now.month, now.day) + 1) * 1440 + h as i64 * 60 + m as i64);
                 words.drain(..2);
@@ -247,15 +247,15 @@ mod tests {
     fn parses_times_spans_and_tomorrow() {
         let n = now();
         let base = days_from_civil(2026, 11, 16) * 1440;
-        assert_eq!(parse("15:30 rapat tim", n), ("rapat tim".into(), Some(base + 15 * 60 + 30)));
-        assert_eq!(parse("ingatkan 09.15 minum obat", n), ("minum obat".into(), Some(base + 1440 + 9 * 60 + 15)));
-        assert_eq!(parse("10m angkat jemuran", n), ("angkat jemuran".into(), Some(n.minutes() + 10)));
-        assert_eq!(parse("2j istirahat", n), ("istirahat".into(), Some(n.minutes() + 120)));
+        assert_eq!(parse("15:30 team sync", n), ("team sync".into(), Some(base + 15 * 60 + 30)));
+        assert_eq!(parse("remind 09.15 take meds", n), ("take meds".into(), Some(base + 1440 + 9 * 60 + 15)));
+        assert_eq!(parse("10m check build", n), ("check build".into(), Some(n.minutes() + 10)));
+        assert_eq!(parse("2h rest", n), ("rest".into(), Some(n.minutes() + 120)));
         assert_eq!(parse("remind 30min stretch", n), ("stretch".into(), Some(n.minutes() + 30)));
-        assert_eq!(parse("besok 08:00 kirim laporan", n), ("kirim laporan".into(), Some(base + 1440 + 8 * 60)));
-        assert_eq!(parse("beli susu", n), ("beli susu".into(), None));
+        assert_eq!(parse("tomorrow 08:00 send report", n), ("send report".into(), Some(base + 1440 + 8 * 60)));
+        assert_eq!(parse("buy milk", n), ("buy milk".into(), None));
         assert_eq!(parse("15:30", n), ("15:30".into(), None));
-        assert_eq!(parse("25:00 bukan jam", n), ("25:00 bukan jam".into(), None));
+        assert_eq!(parse("25:00 not a time", n), ("25:00 not a time".into(), None));
         assert_eq!(parse("  ", n), (String::new(), None));
     }
 

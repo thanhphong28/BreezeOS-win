@@ -13,10 +13,10 @@ impl Op {
 
     pub fn title(self) -> &'static str {
         match self {
-            Op::Half => "Kecilkan gambar 50%",
-            Op::Jpg => "Jadikan JPG",
-            Op::Png => "Jadikan PNG",
-            Op::Zip => "Kompres jadi ZIP",
+            Op::Half => "Shrink image 50%",
+            Op::Jpg => "Convert to JPG",
+            Op::Png => "Convert to PNG",
+            Op::Zip => "Compress to ZIP",
         }
     }
 

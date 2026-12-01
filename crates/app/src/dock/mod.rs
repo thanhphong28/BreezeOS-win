@@ -124,7 +124,7 @@ fn sync_extras(main: HWND) {
         let opts = Options { appbar: s.dock.reserves(), mode: s.dock.mode(), glass };
         match Dock::create_on(&comp, main_hwnd, opts, Some(slot)) {
             Ok(h) => keep.push((slot, h.0 as isize)),
-            Err(e) => log::line("dock", &format!("dock layar tambahan gagal: {e}")),
+            Err(e) => log::line("DOCK", &format!("dock layar tambahan gagal: {e}")),
         }
     }
     EXTRA.with(|e| e.borrow_mut().1 = keep);
@@ -598,7 +598,7 @@ impl Dock {
             });
             timer(hwnd, TIMER_START, 1600);
             timer(hwnd, TIMER_TRASH, TRASH_POLL_MS);
-            log::line("dock", &format!("dibuat tier={tier:?} mode={mode:?}"));
+            log::line("DOCK", &format!("dibuat tier={tier:?} mode={mode:?}"));
             Ok(hwnd)
         }
     }
@@ -644,7 +644,7 @@ impl Dock {
         self.place_strip();
         self.publish_bounds();
         log::line(
-            "dock",
+            "DOCK",
             &format!("jendela=({},{})-({},{}) layar={}x{} dpi={}", self.win_pos.0, self.win_pos.1, self.win_pos.0 + w, self.win_pos.1 + self.win.1, self.screen.0, self.screen.1, self.dpi),
         );
     }
@@ -656,7 +656,7 @@ impl Dock {
         if mon.area == self.area && (dpi - self.dpi).abs() < 0.01 {
             return;
         }
-        log::line("dock", &format!("reconfigurasi {}x{}@{} → {}x{}@{}", self.screen.0, self.screen.1, self.dpi, screen.0, screen.1, dpi));
+        log::line("DOCK", &format!("reconfigurasi {}x{}@{} → {}x{}@{}", self.screen.0, self.screen.1, self.dpi, screen.0, screen.1, dpi));
         self.hide_popups();
         self.tooltip = None;
         self.preview = None;
@@ -704,7 +704,7 @@ impl Dock {
         if self.opts.appbar {
             self.reserve_strip();
         }
-        log::line("dock", &format!("metrik: ikon={} jarak={} zoom={} margin={}", s.dock_size, s.dock_gap, s.dock_zoom, s.dock_margin));
+        log::line("DOCK", &format!("metrik: ikon={} jarak={} zoom={} margin={}", s.dock_size, s.dock_gap, s.dock_zoom, s.dock_margin));
     }
 
     fn reserve_strip(&mut self) {
@@ -835,7 +835,7 @@ impl Dock {
             } else {
                 timer(self.hwnd, TIMER_HIDEWIN, 500);
             }
-            log::line("dock", "sembunyi");
+            log::line("DOCK", "Hidden");
         } else if self.shot_hide {
             kill(self.hwnd, TIMER_HIDEWIN);
             unsafe {
@@ -849,7 +849,7 @@ impl Dock {
             }
             crate::topmost::request_raise();
             self.animate_stage(0.0);
-            log::line("dock", "tampil");
+            log::line("DOCK", "Shown");
         }
     }
 
@@ -879,7 +879,7 @@ impl Dock {
 
     fn rebuild(&mut self) {
         log::line(
-            "dock",
+            "DOCK",
             &format!(
                 "item: {}",
                 self.items.iter().map(|i| format!("{}[{}]{}", i.name, i.hwnds.len(), if i.pinned { "*" } else { "" })).collect::<Vec<_>>().join(", ")
@@ -953,7 +953,7 @@ impl Dock {
                     }
                     self.views.push(v);
                 }
-                Err(e) => log::line("dock", &format!("gagal membuat view: {e}")),
+                Err(e) => log::line("DOCK", &format!("gagal membuat view: {e}")),
             }
         }
         if self.views.len() != self.entries.len() {
@@ -1035,7 +1035,7 @@ impl Dock {
         })();
         match r {
             Ok(()) => self.exprs_ok = true,
-            Err(e) => log::line("dock", &format!("ekspresi magnifikasi gagal, memakai jalur animasi per ikon: {e}")),
+            Err(e) => log::line("DOCK", &format!("ekspresi magnifikasi gagal, memakai jalur animasi per ikon: {e}")),
         }
     }
 
@@ -1148,7 +1148,7 @@ impl Dock {
             } else if self.opts.appbar {
                 self.reserve_strip();
             }
-            log::line("dock", if self.off { "dinonaktifkan" } else { "diaktifkan" });
+            log::line("DOCK", if self.off { "dinonaktifkan" } else { "diaktifkan" });
             self.publish_bounds();
             self.update_visibility();
         }
@@ -1172,7 +1172,7 @@ impl Dock {
             self.sync_overlap();
             self.sync_strip();
             self.update_visibility();
-            log::line("dock", &format!("perilaku → {mode:?} cadangan={appbar}"));
+            log::line("DOCK", &format!("perilaku → {mode:?} cadangan={appbar}"));
         }
         self.apply_metrics();
         let (themed, dark) = (crate::prefs::look(crate::prefs::Role::Dock), crate::prefs::look(crate::prefs::Role::Dark));
@@ -1205,7 +1205,7 @@ impl Dock {
             if let Some(m) = self.menu.as_mut() {
                 m.set_tier(t);
             }
-            log::line("dock", &format!("tier={t:?}"));
+            log::line("DOCK", &format!("tier={t:?}"));
         }
     }
 
@@ -1234,10 +1234,10 @@ impl Dock {
             return;
         }
         let label = match self.entries.get(slot) {
-            Some(Entry::Start) => crate::prefs::tr("Mulai").to_string(),
+            Some(Entry::Start) => crate::prefs::tr("Start").to_string(),
             Some(Entry::Launchpad) => crate::prefs::tr("Apps").to_string(),
-            Some(Entry::Trash) => crate::prefs::tr("Tempat sampah").to_string(),
-            Some(Entry::Downloads) => crate::prefs::tr("Unduhan").to_string(),
+            Some(Entry::Trash) => crate::prefs::tr("Trash").to_string(),
+            Some(Entry::Downloads) => crate::prefs::tr("Downloads").to_string(),
             Some(Entry::App(i)) => match self.items.get(*i) {
                 Some(it) => {
                     let f = nacre_platform::wins::names::friendly(&it.path);
@@ -1478,7 +1478,7 @@ impl Dock {
             }
             sync_pins_except(self.hwnd);
         }
-        log::line("dock", &format!("drag selesai dari={from} atas={dropped_above} berubah={changed}"));
+        log::line("DOCK", &format!("drag selesai dari={from} atas={dropped_above} berubah={changed}"));
         self.signature.clear();
         self.refresh_windows();
         self.apply(self.cursor, false);
@@ -1527,13 +1527,13 @@ impl Dock {
                         it.hwnds[0]
                     };
                     let ok = self.activate_target(target);
-                    log::line("dock", &format!("aktifkan {} hwnd={target} ok={ok}", it.name));
+                    log::line("DOCK", &format!("aktifkan {} hwnd={target} ok={ok}", it.name));
                 } else {
                     launch::open(&it.path);
                     if let Some(v) = self.views.get(idx) {
                         let _ = v.bounce(self.icon_y);
                     }
-                    log::line("dock", &format!("luncurkan {}", it.path));
+                    log::line("DOCK", &format!("luncurkan {}", it.path));
                 }
             }
             Entry::Sep => {}
@@ -1591,42 +1591,42 @@ impl Dock {
         let info = self.menu_info(x);
         let mut items = Vec::new();
         if info.trash {
-            items.push(menu::Item::action(CMD_TRASH_OPEN, crate::prefs::tr("Buka"), true));
-            items.push(menu::Item::action(CMD_TRASH_EMPTY, crate::prefs::tr("Kosongkan tempat sampah"), true));
+            items.push(menu::Item::action(CMD_TRASH_OPEN, crate::prefs::tr("Open"), true));
+            items.push(menu::Item::action(CMD_TRASH_EMPTY, crate::prefs::tr("Empty Trash"), true));
         }
         if let Some(it) = &info.item {
-            items.push(menu::Item::action(CMD_OPEN, crate::prefs::tr("Buka"), true));
+            items.push(menu::Item::action(CMD_OPEN, crate::prefs::tr("Open"), true));
             let can_pin = it.pinned || !it.path.contains('?');
-            items.push(menu::Item::action(CMD_PIN, crate::prefs::tr(if it.pinned { "Hapus dari Deck" } else { "Simpan di Deck" }), can_pin));
+            items.push(menu::Item::action(CMD_PIN, crate::prefs::tr(if it.pinned { "Remove from Breeze Dock" } else { "Keep in Breeze Dock" }), can_pin));
             if !it.pinned && !it.running() {
-                items.push(menu::Item::action(CMD_FORGET, crate::prefs::tr("Hapus dari Deck"), true));
+                items.push(menu::Item::action(CMD_FORGET, crate::prefs::tr("Remove from Breeze Dock"), true));
             }
-            items.push(menu::Item::action(CMD_ICON, crate::prefs::tr("Ubah ikon…"), true));
+            items.push(menu::Item::action(CMD_ICON, crate::prefs::tr("Change icon…"), true));
             if custom_icons::has(&it.path) {
-                items.push(menu::Item::action(CMD_ICON_RESET, crate::prefs::tr("Kembalikan ikon asli"), true));
+                items.push(menu::Item::action(CMD_ICON_RESET, crate::prefs::tr("Restore original icon"), true));
             }
             if it.running() {
                 items.push(menu::Item::separator());
-                items.push(menu::Item::action(CMD_CLOSE, crate::prefs::tr("Tutup"), true));
+                items.push(menu::Item::action(CMD_CLOSE, crate::prefs::tr("Close"), true));
             }
         }
         if info.special == Some(DOWNLOADS_KEY) {
-            items.push(menu::Item::action(CMD_STACK_FOLDER, crate::prefs::tr("Buka folder Unduhan"), true));
+            items.push(menu::Item::action(CMD_STACK_FOLDER, crate::prefs::tr("Open Downloads folder"), true));
             items.push(menu::Item::separator());
         } else if let Some(key) = info.special {
-            items.push(menu::Item::action(CMD_OPEN, crate::prefs::tr(if key == START_KEY { "Buka menu Mulai" } else { "Buka Apps" }), true));
-            items.push(menu::Item::action(CMD_ICON, crate::prefs::tr("Ubah ikon…"), true));
+            items.push(menu::Item::action(CMD_OPEN, crate::prefs::tr(if key == START_KEY { "Open Start menu" } else { "Open Apps" }), true));
+            items.push(menu::Item::action(CMD_ICON, crate::prefs::tr("Change icon…"), true));
             if custom_icons::has(key) {
-                items.push(menu::Item::action(CMD_ICON_RESET, crate::prefs::tr("Kembalikan ikon asli"), true));
+                items.push(menu::Item::action(CMD_ICON_RESET, crate::prefs::tr("Restore original icon"), true));
             }
             items.push(menu::Item::separator());
         }
         let general = info.item.is_none() && !info.trash && (info.special.is_none() || info.special == Some(START_KEY));
         if general {
-            items.push(menu::Item::action(CMD_ADD, crate::prefs::tr("Tambah app ke Deck…"), true));
-            items.push(menu::Item::action(CMD_SETTINGS, crate::prefs::tr("Pengaturan BreezeOS…"), true));
+            items.push(menu::Item::action(CMD_ADD, crate::prefs::tr("Add app to Breeze Dock…"), true));
+            items.push(menu::Item::action(CMD_SETTINGS, crate::prefs::tr("BreezeOS Settings…"), true));
             items.push(menu::Item::separator());
-            items.push(menu::Item::action(CMD_QUIT, crate::prefs::tr("Keluar dari BreezeOS"), true));
+            items.push(menu::Item::action(CMD_QUIT, crate::prefs::tr("Quit BreezeOS"), true));
         }
         while items.last().is_some_and(|i| i.separator) {
             items.pop();
@@ -1640,7 +1640,7 @@ impl Dock {
             let _ = GetCursorPos(&mut pt);
         }
         let bottom = self.win_pos.1 + self.card_y as i32 - (6.0 * self.dpi) as i32;
-        log::line("dock", &format!("menu: kursor=({},{}) bawah={bottom} dari klik x={x}", pt.x, pt.y));
+        log::line("DOCK", &format!("menu: kursor=({},{}) bawah={bottom} dari klik x={x}", pt.x, pt.y));
         if let Some(m) = self.menu.as_mut() {
             if let Err(e) = m.show(&self.comp, &self.gfx, items, pt.x, bottom) {
                 log::line("menu", &format!("gagal: {e}"));
@@ -1668,7 +1668,7 @@ impl Dock {
         if !items.is_empty() {
             items.push(menu::Item::separator());
         }
-        items.push(menu::Item::action(CMD_STACK_FOLDER, crate::prefs::tr("Buka folder Unduhan"), true));
+        items.push(menu::Item::action(CMD_STACK_FOLDER, crate::prefs::tr("Open Downloads folder"), true));
         self.pending_menu = Some(MenuInfo { item: None, trash: false, special: Some(DOWNLOADS_KEY) });
         if self.menu.is_none() {
             self.menu = Menu::new(&self.comp, self.hwnd, self.dpi, self.tier).ok();
@@ -1751,7 +1751,7 @@ impl Dock {
     }
 
     fn on_menu_pick(&mut self, id: usize) {
-        log::line("dock", &format!("menu: pilih {id}"));
+        log::line("DOCK", &format!("menu: pilih {id}"));
         self.menu_open = false;
         self.start_grace();
         if let Some(info) = self.pending_menu.take() {
@@ -1761,7 +1761,7 @@ impl Dock {
     }
 
     fn on_menu_close(&mut self) {
-        log::line("dock", "menu: ditutup");
+        log::line("DOCK", "menu: ditutup");
         if let Some(m) = &self.menu {
             m.hide();
         }
@@ -1780,12 +1780,12 @@ impl Dock {
     pub fn add_app(&mut self, picked: &str) {
         let lower = picked.to_ascii_lowercase();
         let Some(target) = nacre_platform::pick::resolve_shortcut(picked) else {
-            log::line("dock", &format!("pintasan tak terbaca: {picked}"));
+            log::line("DOCK", &format!("pintasan tak terbaca: {picked}"));
             return;
         };
         let is_store = target.to_ascii_lowercase().starts_with("shell:appsfolder");
         if !(lower.ends_with(".exe") || lower.ends_with(".lnk")) || !(is_store || std::path::Path::new(&target).exists()) {
-            log::line("dock", &format!("bukan app yang valid: {picked}"));
+            log::line("DOCK", &format!("bukan app yang valid: {picked}"));
             return;
         }
         let k = key_of(&target);
@@ -1797,7 +1797,7 @@ impl Dock {
         } else {
             pins::name_for(&target)
         };
-        log::line("dock", &format!("tambah app: {name} -> {target}"));
+        log::line("DOCK", &format!("tambah app: {name} -> {target}"));
         self.pins.push(Pin { path: target, name });
         if let Err(e) = pins::save(&self.pins_path, &self.pins) {
             log::line("pins", &format!("simpan gagal: {e}"));
@@ -1888,8 +1888,8 @@ impl Dock {
             },
             CMD_ADD => {
                 let picked = nacre_platform::pick::open_file(
-                    crate::prefs::tr("Pilih aplikasi"),
-                    &[(crate::prefs::tr("Aplikasi"), "*.exe;*.lnk"), ("*.*", "*.*")],
+                    crate::prefs::tr("Choose an app"),
+                    &[(crate::prefs::tr("Applications"), "*.exe;*.lnk"), ("*.*", "*.*")],
                 );
                 if let Some(p) = picked {
                     self.add_app(&p);
@@ -1898,8 +1898,8 @@ impl Dock {
             CMD_ICON if info.special.is_some() => {
                 let key = info.special.unwrap_or(START_KEY);
                 let picked = nacre_platform::pick::open_file(
-                    crate::prefs::tr("Pilih gambar ikon"),
-                    &[(crate::prefs::tr("Gambar"), "*.png;*.jpg;*.jpeg;*.ico;*.bmp;*.gif")],
+                    crate::prefs::tr("Choose an icon image"),
+                    &[(crate::prefs::tr("Images"), "*.png;*.jpg;*.jpeg;*.ico;*.bmp;*.gif")],
                 );
                 if let Some(img) = picked {
                     if custom_icons::set(key, &img) {
@@ -1908,7 +1908,7 @@ impl Dock {
                         self.refresh_windows();
                         sync_pins_except(self.hwnd);
                     } else {
-                        log::line("dock", "gambar ikon tidak valid");
+                        log::line("DOCK", "gambar ikon tidak valid");
                     }
                 }
             }
@@ -1923,15 +1923,15 @@ impl Dock {
             CMD_ICON => {
                 if let Some(it) = &info.item {
                     let picked = nacre_platform::pick::open_file(
-                        crate::prefs::tr("Pilih gambar ikon"),
-                        &[(crate::prefs::tr("Gambar"), "*.png;*.jpg;*.jpeg;*.ico;*.bmp;*.gif")],
+                        crate::prefs::tr("Choose an icon image"),
+                        &[(crate::prefs::tr("Images"), "*.png;*.jpg;*.jpeg;*.ico;*.bmp;*.gif")],
                     );
                     if let Some(img) = picked {
                         if custom_icons::set(&it.path, &img) {
                             self.reload_icon(&it.path);
                             sync_pins_except(self.hwnd);
                         } else {
-                            log::line("dock", "gambar ikon tidak valid");
+                            log::line("DOCK", "gambar ikon tidak valid");
                         }
                     }
                 }
@@ -2046,7 +2046,7 @@ impl Dock {
     fn on_preview_click(&mut self, target: isize) {
         if target != 0 {
             let ok = self.activate_target(target);
-            log::line("dock", &format!("pratinjau → aktifkan hwnd={target} ok={ok}"));
+            log::line("DOCK", &format!("pratinjau → aktifkan hwnd={target} ok={ok}"));
         }
         self.hide_popups();
         self.start_grace();

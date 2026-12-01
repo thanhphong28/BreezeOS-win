@@ -243,10 +243,10 @@ fn sync_tasks_hotkey(hwnd: HWND) {
 }
 const COLS: usize = 5;
 const FTYPES: [(&str, &[&str]); 4] = [
-    ("Gambar", &["png", "jpg", "jpeg", "gif", "webp", "heic", "bmp", "svg", "tif", "tiff"]),
+    ("Images", &["png", "jpg", "jpeg", "gif", "webp", "heic", "bmp", "svg", "tif", "tiff"]),
     ("Video", &["mp4", "mov", "mkv", "avi", "webm", "wmv", "m4v"]),
-    ("Dokumen", &["pdf", "doc", "docx", "txt", "md", "rtf", "odt", "xls", "xlsx", "csv", "ppt", "pptx"]),
-    ("Musik", &["mp3", "wav", "flac", "m4a", "aac", "ogg", "wma"]),
+    ("Documents", &["pdf", "doc", "docx", "txt", "md", "rtf", "odt", "xls", "xlsx", "csv", "ppt", "pptx"]),
+    ("Music", &["mp3", "wav", "flac", "m4a", "aac", "ogg", "wma"]),
 ];
 
 fn of_type(path: &str, t: Option<usize>) -> bool {
@@ -458,13 +458,13 @@ fn action_title(a: &model::ActionDef) -> String {
 fn action_glyph(id: &str) -> (&'static str, [u8; 3]) {
     match id {
         "note" => ("\u{E70F}", [255, 204, 0]),
-        "timer" => ("\u{E916}", [255, 149, 0]),
+        "Timer" => ("\u{E916}", [255, 149, 0]),
         "email" => ("\u{E715}", [10, 132, 255]),
         "screenshot" => ("\u{E722}", [99, 99, 108]),
         "lock" => ("\u{E72E}", [99, 99, 108]),
         "desktop" => ("\u{E7F4}", [90, 200, 250]),
         "dark" => ("\u{E790}", [88, 86, 214]),
-        "stage" => ("\u{E8A0}", [48, 209, 88]),
+        "Stage" => ("\u{E8A0}", [48, 209, 88]),
         "mission" => ("\u{E7C4}", [10, 132, 255]),
         "calc" => ("\u{E8EF}", [255, 149, 0]),
         "taskmgr" => ("\u{E9D9}", [99, 99, 108]),
@@ -885,12 +885,12 @@ impl Spot {
                 let f = self.filter;
                 if f.is_none() {
                     if let Some(v) = search::eval(&q) {
-                        self.rows.push(Row { kind: RKind::Calc, title: format!("= {}", search::format_number(v)), sub: prefs::tr("Hasil kalkulator").to_string(), path: String::new() });
+                        self.rows.push(Row { kind: RKind::Calc, title: format!("= {}", search::format_number(v)), sub: prefs::tr("Calculator result").to_string(), path: String::new() });
                     }
                 }
                 if f.is_none() || f == Some(Filter::Apps) {
                     for i in search::rank(&q, &self.names, if f.is_some() { 8 } else { 5 }) {
-                        self.rows.push(Row { kind: RKind::App, title: self.apps[i].name.clone(), sub: prefs::tr("Aplikasi").to_string(), path: self.apps[i].path.clone() });
+                        self.rows.push(Row { kind: RKind::App, title: self.apps[i].name.clone(), sub: prefs::tr("Applications").to_string(), path: self.apps[i].path.clone() });
                     }
                 }
                 if f.is_none() || f == Some(Filter::Actions) {
@@ -907,8 +907,8 @@ impl Spot {
                 if f.is_none() {
                     self.rows.push(Row {
                         kind: RKind::Web,
-                        title: format!("{} \"{}\"", prefs::tr("Cari di web:"), q),
-                        sub: prefs::tr("Pencarian web").to_string(),
+                        title: format!("{} \"{}\"", prefs::tr("Search the web for"), q),
+                        sub: prefs::tr("Web search").to_string(),
                         path: format!("https://www.google.com/search?q={}", url_encode(&q)),
                     });
                 }
@@ -927,7 +927,7 @@ impl Spot {
                 };
                 let (mut rows, mut sections) = (Vec::new(), Vec::new());
                 let sugg = self.suggestions();
-                push(&mut rows, &mut sections, prefs::tr("Saran").to_string(), sugg, &self.apps);
+                push(&mut rows, &mut sections, prefs::tr("Suggestions").to_string(), sugg, &self.apps);
                 for c in appcat::ALL {
                     let mut v: Vec<usize> = (0..self.apps.len()).filter(|&i| appcat::guess(&self.apps[i].name, &self.apps[i].path) == c).collect();
                     v.sort_by_key(|&i| self.apps[i].name.to_lowercase());
@@ -950,7 +950,7 @@ impl Spot {
                 for (n, p) in rec.into_iter().filter(|(_, p)| of_type(p, self.ftype)) {
                     self.rows.push(Row { kind: RKind::File, title: n, sub: p.clone(), path: p });
                 }
-                self.sections = vec![(prefs::tr("Terbaru").to_string(), 0..self.rows.len())];
+                self.sections = vec![(prefs::tr("Recents").to_string(), 0..self.rows.len())];
                 self.expanded = vec![true];
             }
             Mode::Files => {
@@ -960,7 +960,7 @@ impl Spot {
             }
             Mode::Actions => {
                 if q.is_empty() {
-                    self.headers.push((0, prefs::tr("Saran").to_string()));
+                    self.headers.push((0, prefs::tr("Suggestions").to_string()));
                     let n = ACTIONS.len().min(5);
                     for i in 0..n {
                         self.rows.push(self.action_row(i));
@@ -989,10 +989,10 @@ impl Spot {
                 if !q.is_empty() {
                     let (text, due) = nacre_core::todo::parse(&q, now);
                     let sub = match due {
-                        Some(d) => format!("{} \u{00B7} {}", prefs::tr("Pengingat"), nacre_core::todo::due_label_lang(d, now, lang)),
-                        None => prefs::tr("Tekan Enter untuk menambah").to_string(),
+                        Some(d) => format!("{} \u{00B7} {}", prefs::tr("Reminder"), nacre_core::todo::due_label_lang(d, now, lang)),
+                        None => prefs::tr("Press Enter to add").to_string(),
                     };
-                    self.rows.push(Row { kind: RKind::TaskAdd, title: format!("{} \u{201C}{}\u{201D}", prefs::tr("Tambah"), text), sub, path: q.clone() });
+                    self.rows.push(Row { kind: RKind::TaskAdd, title: format!("{} \u{201C}{}\u{201D}", prefs::tr("Add"), text), sub, path: q.clone() });
                 }
                 let ql = q.to_lowercase();
                 let list = crate::tasks::snapshot();
@@ -1000,7 +1000,7 @@ impl Spot {
                     if !ql.is_empty() && !t.text.to_lowercase().contains(&ql) {
                         continue;
                     }
-                    let mut sub = prefs::tr(if t.done { "Selesai" } else { "Belum selesai" }).to_string();
+                    let mut sub = prefs::tr(if t.done { "Done" } else { "Active" }).to_string();
                     if let Some(d) = t.due {
                         sub = format!("{sub} \u{00B7} {}", nacre_core::todo::due_label_lang(d, now, lang));
                     }
@@ -1009,7 +1009,7 @@ impl Spot {
             }
             Mode::Clipboard => {
                 let ql = q.to_lowercase();
-                let matches = |e: &clipboard::Entry| ql.is_empty() || (e.image.is_none() && e.text.to_lowercase().contains(&ql)) || (e.image.is_some() && prefs::tr("gambar").to_lowercase().contains(&ql));
+                let matches = |e: &clipboard::Entry| ql.is_empty() || (e.image.is_none() && e.text.to_lowercase().contains(&ql)) || (e.image.is_some() && prefs::tr("Images").to_lowercase().contains(&ql));
                 let pinned: Vec<clipboard::Entry> = clipboard::pins()
                     .into_iter()
                     .map(|p| match p {
@@ -1019,18 +1019,18 @@ impl Spot {
                     .filter(|e| matches(e))
                     .collect();
                 if !pinned.is_empty() {
-                    self.headers.push((0, prefs::tr("Disematkan").to_string()));
+                    self.headers.push((0, prefs::tr("Pinned").to_string()));
                 }
                 for e in &pinned {
-                    self.rows.push(clip_row(e, prefs::tr("Disematkan").to_string()));
+                    self.rows.push(clip_row(e, prefs::tr("Pinned").to_string()));
                 }
                 let start = self.rows.len();
                 for e in clipboard::history().into_iter().filter(|e| matches(e) && !clipboard::is_pinned(e)) {
-                    let when = format!("{} {}", prefs::tr("Disalin"), clip_time(e.at));
+                    let when = format!("{} {}", prefs::tr("Copied"), clip_time(e.at));
                     self.rows.push(clip_row(&e, when));
                 }
                 if !pinned.is_empty() && self.rows.len() > start {
-                    self.headers.push((start, prefs::tr("Terbaru").to_string()));
+                    self.headers.push((start, prefs::tr("Recents").to_string()));
                 }
             }
         }
@@ -1258,7 +1258,7 @@ impl Spot {
         self.sym(content, Sym::Search, t.0 + 28.0 * d, cy, 21.0 * d, fg, 0.75);
         let label = match self.hover_mode {
             Some(m) => prefs::tr(m.title()).to_string(),
-            None => prefs::tr("Quick Search").to_string(),
+            None => prefs::tr("BreezeSearch").to_string(),
         };
         let mut avail = t.2 - 72.0 * d;
         if let Some(m) = self.hover_mode {
@@ -1347,7 +1347,7 @@ impl Spot {
             let raw_w = (measure(&q, &Style { px, weight: 400 }).0 as f32).min(max_qw);
             self.rect(&body, (tx + raw_w + 0.5 * d, cy - 11.0 * d, (2.0 * d).max(1.5), 22.0 * d), 1.0 * d, prefs::accent_c(255));
             if self.mode == Mode::Search && !self.rows.is_empty() {
-                let open = format!("\u{2014} {}", prefs::tr("Buka"));
+                let open = format!("\u{2014} {}", prefs::tr("Open"));
                 self.text(&body, &open, tx + raw_w + 10.0 * d, cy, (16.0 * d).round() as i32, 400, fg, 0.42, 160.0 * d);
             }
         }
@@ -1377,7 +1377,7 @@ impl Spot {
             let cy2 = top + chips_h / 2.0;
             let cpx = (13.0 * d).round() as i32;
             let items: Vec<(String, HitKind, bool)> = if self.mode == Mode::Search {
-                [(prefs::tr("Aplikasi"), Filter::Apps), (prefs::tr("Berkas Saya"), Filter::Files), (prefs::tr("Aksi"), Filter::Actions)]
+                [(prefs::tr("Applications"), Filter::Apps), (prefs::tr("Files"), Filter::Files), (prefs::tr("Actions"), Filter::Actions)]
                     .into_iter()
                     .map(|(l, f)| (l.to_string(), HitKind::Filter(f), self.filter == Some(f)))
                     .collect()
@@ -1413,9 +1413,9 @@ impl Spot {
 
         if self.more_open && has_more {
             let label = match self.mode {
-                Mode::Clipboard => prefs::tr("Hapus Riwayat"),
-                Mode::Apps => prefs::tr(if self.expanded.iter().all(|e| *e) { "Ringkas Semua" } else { "Tampilkan Semua" }),
-                _ => prefs::tr("Buka Folder Terbaru"),
+                Mode::Clipboard => prefs::tr("Clear History"),
+                Mode::Apps => prefs::tr(if self.expanded.iter().all(|e| *e) { "Collapse All" } else { "Show All" }),
+                _ => prefs::tr("Open Recent Folder"),
             };
             let mpx = (13.0 * d).round() as i32;
             let mw = self.text_w(label, mpx, 500) + 28.0 * d;
@@ -1442,7 +1442,7 @@ impl Spot {
         self.view = (top, ph);
         self.cell_y.clear();
         if self.rows.is_empty() {
-            let msg = if thumbs { prefs::tr("Belum ada berkas terbaru.") } else { prefs::tr("Tidak ada aplikasi") };
+            let msg = if thumbs { prefs::tr("No recent files yet.") } else { prefs::tr("No apps found") };
             self.text(area, msg, 24.0 * d, top + 40.0 * d, (15.0 * d).round() as i32, 400, fg, 0.6, w - 40.0 * d);
             self.content_h = 0.0;
             return;
@@ -1457,7 +1457,7 @@ impl Spot {
             if vis(y, hh) {
                 self.text(area, title, 18.0 * d, y + hh / 2.0, (13.0 * d).round() as i32, 600, fg, 0.62, w * 0.6);
                 if total > COLS && !thumbs {
-                    let label = prefs::tr(if expanded { "Lebih Sedikit" } else { "Lihat Semua" });
+                    let label = prefs::tr(if expanded { "Show fewer" } else { "Show More" });
                     let lpx = (12.5 * d).round() as i32;
                     let lw = self.text_w(label, lpx, 500);
                     let r: Rect = (w - lw - 24.0 * d, y + 4.0 * d, lw + 8.0 * d, hh - 8.0 * d);
@@ -1524,7 +1524,7 @@ impl Spot {
         let start = self.scroll * COLS;
         let n = self.rows.len();
         if n == 0 {
-            self.text(content, &prefs::tr("Tidak ada aplikasi").to_string(), w / 2.0 - 60.0 * d, top + 60.0 * d, (15.0 * d).round() as i32, 400, fg, 0.6, w);
+            self.text(content, &prefs::tr("No apps found").to_string(), w / 2.0 - 60.0 * d, top + 60.0 * d, (15.0 * d).round() as i32, 400, fg, 0.6, w);
             return;
         }
         for i in 0..per {
@@ -1578,10 +1578,10 @@ impl Spot {
         if self.rows.is_empty() {
             if self.mode != Mode::Search {
                 let msg = match self.mode {
-                    Mode::Clipboard => prefs::tr("Belum ada yang disalin dalam 8 jam terakhir."),
-                    _ => prefs::tr("Tidak ada hasil"),
+                    Mode::Clipboard => prefs::tr("Nothing copied in the last 8 hours."),
+                    _ => prefs::tr("No results"),
                 };
-                let hint = if self.mode == Mode::Files && self.query.trim().chars().count() < 2 { prefs::tr("Ketik untuk mencari berkas.") } else { msg };
+                let hint = if self.mode == Mode::Files && self.query.trim().chars().count() < 2 { prefs::tr("Type to search files.") } else { msg };
                 self.text(area, hint, 26.0 * d, top + row_h / 2.0, (15.0 * d).round() as i32, 400, fg, 0.6, w - 40.0 * d);
             }
             return;
@@ -1684,7 +1684,7 @@ impl Spot {
             if let RKind::Action(ai) = row.kind {
                 let key = model::key_of(&ACTIONS[ai], &self.quick).to_string();
                 let editing = self.editing == Some(ai);
-                let label = if editing { format!("{}|", self.edit_buf) } else if key.is_empty() { prefs::tr("Tambah kunci cepat").to_string() } else { key };
+                let label = if editing { format!("{}|", self.edit_buf) } else if key.is_empty() { prefs::tr("Add quick keys").to_string() } else { key };
                 let cpx = (12.0 * d).round() as i32;
                 let cw = self.text_w(&label, cpx, 500) + 18.0 * d;
                 let r: Rect = (w - cw - 24.0 * d, icy - 11.0 * d, cw, 22.0 * d);
@@ -1696,7 +1696,7 @@ impl Spot {
                 self.rect(area, r, 13.0 * d, Color { A: 30, R: fg[0], G: fg[1], B: fg[2] });
                 self.glyph(area, "\u{E8C8}", r.0 + 13.0 * d, icy, 12.0 * d, fg, 0.8);
                 self.hits.push((r, HitKind::CopyRow(i)));
-                let pinned = row.sub == prefs::tr("Disematkan");
+                let pinned = row.sub == prefs::tr("Pinned");
                 let pr: Rect = (w - 80.0 * d, icy - 13.0 * d, 26.0 * d, 26.0 * d);
                 if pinned {
                     self.rect(area, pr, 13.0 * d, crate::prefs::accent_c(255));
@@ -1809,11 +1809,11 @@ impl Spot {
 
 fn clip_row(e: &clipboard::Entry, sub_tail: String) -> Row {
     match e.image {
-        Some((id, w, h)) => Row { kind: RKind::ClipImage(id, w, h), title: format!("{} {w}\u{00D7}{h}", prefs::tr("Gambar")), sub: if sub_tail == prefs::tr("Disematkan") { sub_tail } else { format!("{} \u{00B7} {sub_tail}", prefs::tr("gambar")) }, path: id.to_string() },
+        Some((id, w, h)) => Row { kind: RKind::ClipImage(id, w, h), title: format!("{} {w}\u{00D7}{h}", prefs::tr("Images")), sub: if sub_tail == prefs::tr("Pinned") { sub_tail } else { format!("{} \u{00B7} {sub_tail}", prefs::tr("Images")) }, path: id.to_string() },
         None => {
             let first = e.text.lines().next().unwrap_or("").trim().to_string();
-            let kind = if nacre_core::clipstack::parse_color(&e.text).is_some() { prefs::tr("warna") } else { prefs::tr("teks") };
-            let sub = if sub_tail == prefs::tr("Disematkan") { sub_tail } else { format!("{kind} \u{00B7} {sub_tail}") };
+            let kind = if nacre_core::clipstack::parse_color(&e.text).is_some() { prefs::tr("colour") } else { prefs::tr("text") };
+            let sub = if sub_tail == prefs::tr("Pinned") { sub_tail } else { format!("{kind} \u{00B7} {sub_tail}") };
             Row { kind: RKind::Clip, title: first, sub, path: e.text.clone() }
         }
     }
@@ -1835,7 +1835,7 @@ fn clip_time(at: i64) -> String {
 fn run_action(id: &str) {
     match id {
         "note" => launch::show("notepad.exe", ""),
-        "timer" => launch::open("ms-clock:"),
+        "Timer" => launch::open("ms-clock:"),
         "email" => launch::open("mailto:"),
         "screenshot" => keys::chord(&[keys::WIN, keys::SHIFT, 0x53]),
         "lock" => launch::run("rundll32.exe", "user32.dll,LockWorkStation"),
@@ -1843,7 +1843,7 @@ fn run_action(id: &str) {
         "dark" => prefs::update(|s| {
             s.theme = if s.theme == nacre_core::settings::Theme::Dark { nacre_core::settings::Theme::Light } else { nacre_core::settings::Theme::Dark }
         }),
-        "stage" => prefs::update(|s| s.stage = !s.stage),
+        "Stage" => prefs::update(|s| s.stage = !s.stage),
         "mission" => crate::mission::toggle(),
         "calc" => launch::show("calc.exe", ""),
         "taskmgr" => launch::show("taskmgr.exe", ""),
@@ -1852,11 +1852,11 @@ fn run_action(id: &str) {
         "qr" => {
             let text = clipboard::history().into_iter().find(|e| e.image.is_none()).map(|e| e.text).unwrap_or_default();
             if !crate::notch::show_qr(&text) {
-                crate::notch::push_pill(nacre_core::notch::pills::Kind::Info, "qr", prefs::tr("Salin teks atau link dulu"), "", Some(5000));
+                crate::notch::push_pill(nacre_core::notch::pills::Kind::Info, "qr", prefs::tr("Copy some text or a link first"), "", Some(5000));
             }
         }
         "pick" => {
-            let (title, sub) = (prefs::tr("Warna disalin").to_string(), prefs::tr("Klik di mana saja untuk mengambil warna").to_string());
+            let (title, sub) = (prefs::tr("Colour copied").to_string(), prefs::tr("Click anywhere to pick a colour").to_string());
             crate::notch::push_pill(nacre_core::notch::pills::Kind::Info, "pick", &sub, "", Some(4000));
             nacre_platform::colorpick::pick(move |c| {
                 if let Some(rgb) = c {

@@ -152,7 +152,7 @@ impl FocusView {
 
     pub fn label(&self) -> String {
         if self.stage == nacre_core::focus::Stage::Break {
-            tr("Istirahat").to_string()
+            tr("Break").to_string()
         } else {
             self.names[self.cat.min(nacre_core::focus::CATS - 1)].clone()
         }
@@ -415,7 +415,7 @@ fn compact_shelf(p: &mut Painter, c: &ContainerVisual, f: Frame, d: &Data) {
 
 fn drop_zones(p: &mut Painter, c: &ContainerVisual, f: Frame, d: &Data, regions: &mut Vec<Region>) {
     let (pad, gap) = (p.px(14.0), p.px(10.0));
-    let all = [(0usize, Sym::Tray, "Simpan ke Rak"), (1, Sym::ArrowUp, "Kirim"), (2, Sym::Folder, "Salin ke\u{2026}"), (3, Sym::Grid, "Buka dengan\u{2026}"), (4, Sym::Control, "Aksi cepat")];
+    let all = [(0usize, Sym::Tray, "Keep on Shelf"), (1, Sym::ArrowUp, "Send"), (2, Sym::Folder, "Copy to…"), (3, Sym::Grid, "Open with…"), (4, Sym::Control, "Quick actions")];
     let zones: Vec<_> = all.into_iter().filter(|z| z.0 != 1 || d.send_zone).collect();
     let n = zones.len() as f32;
     let zw = (f.w - 2.0 * pad - (n - 1.0) * gap) / n;
@@ -456,9 +456,9 @@ fn quick_card(p: &mut Painter, c: &ContainerVisual, f: Frame, d: &Data, regions:
     let (x0, w) = (f.x0 + pad, f.w - 2.0 * pad);
     card(p, c, x0, top, w, h);
     let cyan = [100u8, 210, 255];
-    let title = format!("{} \u{00B7} {}", tr("Aksi cepat"), count_text(q.count));
+    let title = format!("{} \u{00B7} {}", tr("Quick actions"), count_text(q.count));
     p.text(c, &title, x0 + p.px(16.0), top + p.px(12.0), 14.0, 700, WHITE, 1.0, Anchor::Left, w * 0.6);
-    pill_button(p, c, tr("Tutup"), x0 + w - p.px(12.0), top + p.px(9.0), white(40), Action::QuickClose, regions);
+    pill_button(p, c, tr("Close"), x0 + w - p.px(12.0), top + p.px(9.0), white(40), Action::QuickClose, regions);
     let (gx, gy) = (x0 + p.px(12.0), top + p.px(44.0));
     let gap = p.px(8.0);
     let bw = (w - p.px(24.0) - gap) / 2.0;
@@ -477,7 +477,7 @@ fn quick_card(p: &mut Painter, c: &ContainerVisual, f: Frame, d: &Data, regions:
             regions.push(Region { x: bx, y: by, w: bw, h: bh, action: Action::QuickOp(i as u8), vis: group_since(c, n0) });
         }
     }
-    let status = if q.status.is_empty() { tr("Hasil disimpan di folder yang sama; berkas asli tidak diubah.").to_string() } else { q.status.clone() };
+    let status = if q.status.is_empty() { tr("Results are saved in the same folder; originals stay untouched.").to_string() } else { q.status.clone() };
     p.text(c, &p.fit(&status, 11.0, 500, w - p.px(28.0)), x0 + p.px(14.0), top + h - p.px(22.0), 11.0, 500, WHITE, 0.6, Anchor::Left, w - p.px(24.0));
 }
 
@@ -494,12 +494,12 @@ fn qr_card(p: &mut Painter, c: &ContainerVisual, f: Frame, d: &Data, regions: &m
         let inset = ((s - q.px) / 2.0).round();
         p.place(c, surf, qx + inset, qy + inset, q.px, q.px, 1.0);
     }
-    let bx = pill_button(p, c, tr("Tutup"), x0 + w - p.px(12.0), top + p.px(10.0), white(40), Action::QrClose, regions);
+    let bx = pill_button(p, c, tr("Close"), x0 + w - p.px(12.0), top + p.px(10.0), white(40), Action::QrClose, regions);
     let tx = qx + s + p.px(18.0);
     let tw = x0 + w - p.px(16.0) - tx;
-    p.text(c, &p.fit(tr("QR dari papan klip"), 14.0, 700, bx - p.px(10.0) - tx), tx, top + p.px(12.0), 14.0, 700, WHITE, 1.0, Anchor::Left, bx - tx);
+    p.text(c, &p.fit(tr("QR from clipboard"), 14.0, 700, bx - p.px(10.0) - tx), tx, top + p.px(12.0), 14.0, 700, WHITE, 1.0, Anchor::Left, bx - tx);
     p.text(c, &p.fit(&q.text, 12.0, 500, tw), tx, top + p.px(38.0), 12.0, 500, WHITE, 0.75, Anchor::Left, tw + p.px(4.0));
-    p.text(c, tr("Pindai dengan kamera HP."), tx, top + p.px(60.0), 11.5, 500, WHITE, 0.5, Anchor::Left, tw);
+    p.text(c, tr("Scan it with your phone camera."), tx, top + p.px(60.0), 11.5, 500, WHITE, 0.5, Anchor::Left, tw);
 }
 
 fn compact_meeting(p: &mut Painter, c: &ContainerVisual, f: Frame, d: &Data, regions: &mut Vec<Region>) {
@@ -513,7 +513,7 @@ fn compact_meeting(p: &mut Painter, c: &ContainerVisual, f: Frame, d: &Data, reg
     let th = p.px(12.5) * 1.3;
     let mut right = f.x0 + f.w - p.px(12.0);
     if m.link {
-        let label = tr("Gabung");
+        let label = tr("Join");
         let (bw, bh) = (p.measure(label, 11.5, 700) + p.px(18.0), p.px(20.0));
         let bx = right - bw;
         p.rect(c, bx, cy - bh / 2.0, bw, bh, bh / 2.0, Color { A: 255, R: GREEN[0], G: GREEN[1], B: GREEN[2] });
@@ -532,9 +532,9 @@ fn compact_meeting(p: &mut Painter, c: &ContainerVisual, f: Frame, d: &Data, reg
         }
     }
     let when = match m.when {
-        When::Soon(0) => tr("sekarang").to_string(),
-        When::Soon(n) => format!("{n} {}", tr("mnt lagi")),
-        When::Live(n) => format!("{n} {}", tr("mnt")),
+        When::Soon(0) => tr("now").to_string(),
+        When::Soon(n) => format!("{n} {}", tr("min left")),
+        When::Live(n) => format!("{n} {}", tr("min")),
     };
     p.text(c, &when, right, cy - th / 2.0, 12.0, 600, WHITE, 0.75, Anchor::Right, f.w * 0.3);
     let tw = p.measure(&when, 12.0, 600);
@@ -561,18 +561,18 @@ fn send_card(p: &mut Painter, c: &ContainerVisual, f: Frame, d: &Data, regions: 
             p.place(c, q, qx + inset, qy + inset, sv.qr_px, sv.qr_px, 1.0);
         }
     }
-    let label = tr(if sv.done || sv.error { "Tutup" } else { "Batal" });
+    let label = tr(if sv.done || sv.error { "Close" } else { "Cancel" });
     let (bw, bh) = (p.measure(label, 12.0, 600) + p.px(26.0), p.px(26.0));
     let (bx, by) = (x0 + w - p.px(12.0) - bw, top + p.px(10.0));
     let tx = qx + s + p.px(18.0);
     let tw = x0 + w - p.px(16.0) - tx;
     let head = bx - p.px(10.0) - tx;
     if sv.error {
-        p.text(c, &p.fit(tr("Tidak tersambung ke jaringan lokal"), 14.0, 700, head), tx, top + p.px(16.0), 14.0, 700, WHITE, 1.0, Anchor::Left, head + p.px(4.0));
-        p.text(c, tr("Sambungkan laptop ke Wi-Fi yang sama dengan HP."), tx, top + p.px(40.0), 12.0, 500, WHITE, 0.6, Anchor::Left, tw);
+        p.text(c, &p.fit(tr("Not connected to a local network"), 14.0, 700, head), tx, top + p.px(16.0), 14.0, 700, WHITE, 1.0, Anchor::Left, head + p.px(4.0));
+        p.text(c, tr("Connect this laptop to the same Wi-Fi as the phone."), tx, top + p.px(40.0), 12.0, 500, WHITE, 0.6, Anchor::Left, tw);
     } else {
         p.text(c, &p.fit(&sv.title, 14.0, 700, head), tx, top + p.px(12.0), 14.0, 700, WHITE, 1.0, Anchor::Left, head + p.px(4.0));
-        p.text(c, &p.fit(tr("Pindai QR dengan kamera HP (Wi-Fi yang sama)"), 11.5, 500, tw), tx, top + p.px(33.0), 11.5, 500, WHITE, 0.6, Anchor::Left, tw + p.px(4.0));
+        p.text(c, &p.fit(tr("Scan the QR with your phone camera (same Wi-Fi)"), 11.5, 500, tw), tx, top + p.px(33.0), 11.5, 500, WHITE, 0.6, Anchor::Left, tw + p.px(4.0));
         let green = Color { A: 255, R: GREEN[0], G: GREEN[1], B: GREEN[2] };
         p.text(c, &sv.status, tx, top + p.px(55.0), 12.0, 600, if sv.done { GREEN } else { WHITE }, 0.95, Anchor::Left, tw);
         let (by, bh) = (top + p.px(76.0), p.px(4.0));
@@ -580,7 +580,7 @@ fn send_card(p: &mut Painter, c: &ContainerVisual, f: Frame, d: &Data, regions: 
         if sv.frac > 0.0 {
             p.rect(c, tx, by, (tw * sv.frac.clamp(0.0, 1.0)).max(bh), bh, bh / 2.0, green);
         }
-        p.text(c, tr("Izinkan BreezeOS di Windows Firewall bila diminta."), tx, top + h - p.px(22.0), 10.0, 500, WHITE, 0.4, Anchor::Left, tw);
+        p.text(c, tr("Allow BreezeOS in Windows Firewall if asked."), tx, top + h - p.px(22.0), 10.0, 500, WHITE, 0.4, Anchor::Left, tw);
     }
     p.rect(c, bx, by, bw, bh, bh / 2.0, white(if sv.done || sv.error { 46 } else { 34 }));
     let th = p.px(12.0) * 1.3;
@@ -594,7 +594,7 @@ fn shelf_tab(p: &mut Painter, c: &ContainerVisual, f: Frame, d: &Data, regions: 
     let (x0, w) = (f.x0 + pad, f.w - 2.0 * pad);
     card(p, c, x0, top, w, h);
     p.text(c, &count_text(d.shelf.len()), x0 + p.px(14.0), top + p.px(9.0), 11.5, 600, WHITE, 0.5, Anchor::Left, w / 2.0);
-    let clear = tr("Kosongkan");
+    let clear = tr("Clear all");
     let cw = p.measure(clear, 11.5, 600) + p.px(4.0);
     let accent = crate::prefs::accent();
     p.text(c, clear, x0 + w - p.px(14.0), top + p.px(9.0), 11.5, 600, accent, 0.95, Anchor::Right, cw + 4.0);
@@ -1098,7 +1098,7 @@ fn todo_tab(p: &mut Painter, c: &ContainerVisual, f: Frame, d: &Data, regions: &
         ly += bh + p.px(8.0);
     }
     if d.todo_done > 0 && d.todo_edit.is_none() {
-        let clear = tr("Hapus yang selesai");
+        let clear = tr("Clear completed");
         let cw = p.measure(clear, 11.5, 600) + p.px(20.0);
         let ch = p.px(24.0);
         let n0 = kids(c);
@@ -1300,7 +1300,7 @@ fn play(p: &mut Painter, c: &ContainerVisual, f: Frame, d: &Data, regions: &mut 
         None => {
             card(p, c, mx, top, mw, h);
             p.sym(c, Sym::Note, mx + mw / 2.0, top + h / 2.0 - p.px(14.0), 26.0, WHITE, 0.35);
-            p.text(c, tr("Tidak diputar"), mx + mw / 2.0, top + h / 2.0 + p.px(8.0), 12.5, 500, WHITE, 0.6, Anchor::Center, mw - p.px(20.0));
+            p.text(c, tr("Not Playing"), mx + mw / 2.0, top + h / 2.0 + p.px(8.0), 12.5, 500, WHITE, 0.6, Anchor::Center, mw - p.px(20.0));
         }
     }
     lyrics_flow(p, c, lx, top, lw, h, d, live, Flow { size: 17.0, pad: 16.0, anchor: 0.30, card: false });
@@ -1321,7 +1321,7 @@ fn lyrics_flow(p: &mut Painter, c: &ContainerVisual, x: f32, y: f32, w: f32, h: 
     }
     let ly = &d.lyrics;
     let note = match ly.lines {
-        Some(l) if !l.synced => tr("Lirik tanpa waktu"),
+        Some(l) if !l.synced => tr("Unsynced lyrics"),
         Some(_) if ly.lrclib => "LRCLIB",
         _ => "",
     };
@@ -1330,9 +1330,9 @@ fn lyrics_flow(p: &mut Painter, c: &ContainerVisual, x: f32, y: f32, w: f32, h: 
     };
     let Some(l) = ly.lines else {
         match (ly.state, d.media.is_some()) {
-            (LyrState::Loading, _) => center_msg(p, tr("Mencari lirik\u{2026}")),
-            (_, true) => center_msg(p, tr("Lirik tidak tersedia")),
-            _ => center_msg(p, tr("Lirik tampil di sini saat lagu diputar.")),
+            (LyrState::Loading, _) => center_msg(p, tr("Looking for lyrics…")),
+            (_, true) => center_msg(p, tr("No lyrics available")),
+            _ => center_msg(p, tr("Lyrics appear here while a song plays.")),
         }
         return;
     };
@@ -1413,8 +1413,8 @@ fn shelf_empty(p: &mut Painter, c: &ContainerVisual, f: Frame) {
     card(p, c, f.x0 + pad, top, f.w - 2.0 * pad, h);
     let cx = f.x0 + f.w / 2.0;
     p.sym(c, Sym::Plus, cx, top + h / 2.0 - p.px(16.0), 18.0, WHITE, 0.4);
-    p.text(c, tr("Rak kosong"), cx, top + h / 2.0 + p.px(2.0), 13.0, 600, WHITE, 0.8, Anchor::Center, f.w);
-    p.text(c, tr("Seret berkas ke Visor untuk menaruhnya di sini."), cx, top + h / 2.0 + p.px(22.0), 12.0, 400, WHITE, 0.5, Anchor::Center, f.w);
+    p.text(c, tr("Shelf is empty"), cx, top + h / 2.0 + p.px(2.0), 13.0, 600, WHITE, 0.8, Anchor::Center, f.w);
+    p.text(c, tr("Drag files onto Breeze Notch to keep them here."), cx, top + h / 2.0 + p.px(22.0), 12.0, 400, WHITE, 0.5, Anchor::Center, f.w);
 }
 
 fn round_button(p: &mut Painter, c: &ContainerVisual, cx: f32, cy: f32, d: f32, fill: Color) {
@@ -1439,7 +1439,7 @@ fn timer(p: &mut Painter, c: &ContainerVisual, f: Frame, d: &Data, regions: &mut
 }
 
 fn side_chip(p: &mut Painter, c: &ContainerVisual, right: f32, top: f32, d: &Data, regions: &mut Vec<Region>) {
-    let label = if d.focus.show_cal { tr("Fokus") } else { tr("Kalender") };
+    let label = if d.focus.show_cal { tr("Focus") } else { tr("Calendar") };
     let text = format!("{label} \u{203A}");
     let w = p.measure(&text, 10.5, 600) + p.px(18.0);
     let (x, y, h) = (right - w - p.px(10.0), top + p.px(10.0), p.px(20.0));
@@ -1456,11 +1456,11 @@ fn focus_stats(p: &mut Painter, c: &ContainerVisual, x: f32, y: f32, w: f32, h: 
     let lang = crate::prefs::get().lang;
     let f = &d.focus;
     let pad = p.px(16.0);
-    p.text(c, tr("Hari ini"), x + pad, y + p.px(12.0), 11.5, 500, WHITE, 0.55, Anchor::Left, w * 0.5);
+    p.text(c, tr("Today"), x + pad, y + p.px(12.0), 11.5, 500, WHITE, 0.55, Anchor::Left, w * 0.5);
     p.text(c, &nacre_core::focus::duration_label_lang(f.today.minutes, lang), x + pad, y + p.px(28.0), 24.0, 700, WHITE, 1.0, Anchor::Left, w - 2.0 * pad);
     let sub = match f.today.top {
-        Some(t) => format!("{} {} \u{00B7} {}", f.today.sessions, tr("sesi"), f.names[t]),
-        None => tr("Belum ada sesi").to_string(),
+        Some(t) => format!("{} {} \u{00B7} {}", f.today.sessions, tr("sessions"), f.names[t]),
+        None => tr("No sessions yet").to_string(),
     };
     p.text(c, &p.fit(&sub, 11.0, 500, w - 2.0 * pad), x + pad, y + p.px(60.0), 11.0, 500, WHITE, 0.6, Anchor::Left, w - 2.0 * pad);
     let max = f.week.iter().copied().max().unwrap_or(0).max(1) as f32;
@@ -1516,9 +1516,9 @@ fn timer_card(p: &mut Painter, c: &ContainerVisual, x: f32, y: f32, w: f32, h: f
     let tx = rcx + p.px(ring_r + 12.0);
     p.text(c, &format_mmss(secs), tx, rcy - p.px(22.0), 26.0, 600, rgb, 1.0, Anchor::Left, x + w - tx);
     let status = match (t.phase, f.stage) {
-        (Phase::Paused, _) => tr("Dijeda").to_string(),
-        (_, nacre_core::focus::Stage::Break) => tr("Istirahat").to_string(),
-        _ => format!("{} {} {} {}", tr("Fokus"), f.round, tr("dari"), nacre_core::focus::ROUNDS),
+        (Phase::Paused, _) => tr("Paused").to_string(),
+        (_, nacre_core::focus::Stage::Break) => tr("Break").to_string(),
+        _ => format!("{} {} {} {}", tr("Focus"), f.round, tr("of"), nacre_core::focus::ROUNDS),
     };
     p.text(c, &status, tx, rcy + p.px(8.0), 11.0, 500, WHITE, 0.55, Anchor::Left, x + w - tx);
     let (bd, bgap) = (p.px(34.0), p.px(14.0));
@@ -1585,7 +1585,7 @@ fn calendar_card(p: &mut Painter, c: &ContainerVisual, x: f32, y: f32, w: f32, h
     let line = match &cal.events {
         Events::Loading => "\u{2026}".to_string(),
         Events::Unavailable => String::new(),
-        Events::List([]) => tr(if is_today { "Tidak ada acara hari ini" } else { "Tidak ada acara" }).to_string(),
+        Events::List([]) => tr(if is_today { "Nothing for today" } else { "No events" }).to_string(),
         Events::List(list) => {
             let e = &list[0];
             let when = match e.minute {

@@ -70,11 +70,11 @@ pub enum Reject {
 impl Reject {
     pub fn reason(self) -> &'static str {
         match self {
-            Reject::TooBig => "Berkas terlalu besar",
-            Reject::NotText => "Bukan berkas teks",
-            Reject::NoHeader => "Bukan berkas tema BreezeOS",
-            Reject::Newer => "Butuh BreezeOS versi lebih baru",
-            Reject::Empty => "Tidak ada pengaturan yang bisa dipakai",
+            Reject::TooBig => "File is too large",
+            Reject::NotText => "Not a text file",
+            Reject::NoHeader => "Not a BreezeOS theme file",
+            Reject::Newer => "Needs a newer BreezeOS",
+            Reject::Empty => "No usable settings",
         }
     }
 }
@@ -296,7 +296,7 @@ pub fn file_name(name: &str) -> String {
         .chars()
         .take(TEXT_MAX)
         .collect();
-    let base = if base.is_empty() { "Tema".to_string() } else { base };
+    let base = if base.is_empty() { "Theme".to_string() } else { base };
     format!("{base}.{EXT}")
 }
 
