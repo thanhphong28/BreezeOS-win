@@ -26,6 +26,14 @@ struct State {
 unsafe extern "system" fn proc(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRESULT {
     let st = GetWindowLongPtrW(h, GWLP_USERDATA) as *mut State;
     match m {
+        x if x == nacre_platform::touch::WM_TABLET_GESTURE_STATUS => LRESULT(nacre_platform::touch::TABLET_DISABLE_FLAGS),
+        WM_LBUTTONDOWN if !st.is_null() => {
+            let s = &mut *st;
+            s.inside = false;
+            s.last = windows::Win32::System::SystemInformation::GetTickCount64();
+            let _ = PostMessageW(Some(s.target), s.enter, WPARAM(0), LPARAM(0));
+            LRESULT(0)
+        }
         WM_MOUSEMOVE if !st.is_null() => {
             let s = &mut *st;
             let now = windows::Win32::System::SystemInformation::GetTickCount64();
@@ -142,6 +150,7 @@ impl Strip {
                 None, None, Some(hi), None,
             )?;
             SetWindowLongPtrW(hwnd, GWLP_USERDATA, Box::into_raw(Box::new(State { target, enter, leave, inside: false, last: 0 })) as isize);
+            nacre_platform::touch::configure_window(hwnd);
             SetLayeredWindowAttributes(hwnd, COLORREF(0), 1, LWA_ALPHA)?;
             Ok(Strip { hwnd, target, drag: None })
         }

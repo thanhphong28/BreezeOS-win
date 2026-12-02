@@ -176,6 +176,7 @@ fn xy(lp: LPARAM) -> (f32, f32) {
 unsafe extern "system" fn proc(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRESULT {
     let target = HWND(TARGET.load(Ordering::Relaxed) as *mut _);
     match m {
+        x if x == nacre_platform::touch::WM_TABLET_GESTURE_STATUS => LRESULT(nacre_platform::touch::TABLET_DISABLE_FLAGS),
         WM_MOUSEACTIVATE => LRESULT(MA_NOACTIVATE as isize),
         WM_MOUSEMOVE => {
             let (x, y) = xy(l);

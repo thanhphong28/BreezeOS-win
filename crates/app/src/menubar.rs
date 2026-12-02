@@ -401,7 +401,7 @@ fn create(comp: &Compositor, slot: Option<usize>) -> windows_core::Result<Box<Ba
     unsafe {
         SetTimer(Some(popup.hwnd), T_CLOCK, time::ms_to_next_minute().max(200), None);
         SetTimer(Some(popup.hwnd), T_STATUS, 60_000, None);
-        SetTimer(Some(popup.hwnd), T_SIG, 2_000, None);
+        SetTimer(Some(popup.hwnd), T_SIG, 10_000, None);
     }
     let power_watch = sys::register_power_notifications(popup.hwnd);
     let hw = popup.hwnd.0 as isize;
@@ -492,6 +492,9 @@ unsafe extern "system" fn ctl_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM)
             let cls = String::from_utf16_lossy(&cls[..n.max(0) as usize]);
             let mut pid = 0u32;
             GetWindowThreadProcessId(HWND(root as *mut _), Some(&mut pid));
+            if pid != std::process::id() {
+                crate::notch::dismiss_from_outside();
+            }
             let shell = matches!(cls.as_str(), "Progman" | "WorkerW" | "Shell_TrayWnd" | "Shell_SecondaryTrayWnd" | "NotifyIconOverflowWindow" | "TopLevelWindowForOverflowXamlIsland");
             if pid != std::process::id() && !shell {
                 each_bar(|b| {
@@ -1598,8 +1601,12 @@ fn xy(lp: LPARAM) -> (f32, f32) {
 
 unsafe extern "system" fn bar_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
     match msg {
+        m if m == nacre_platform::touch::WM_TABLET_GESTURE_STATUS => LRESULT(nacre_platform::touch::TABLET_DISABLE_FLAGS),
         WM_MOUSEACTIVATE => LRESULT(MA_NOACTIVATE as isize),
         WM_MOUSEMOVE => {
+            if nacre_platform::touch::is_touch_message() {
+                return LRESULT(0);
+            }
             let (x, _) = xy(lp);
             with_bar_at(hwnd, |b| {
                 if !b.tracking {

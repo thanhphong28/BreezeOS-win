@@ -20,6 +20,7 @@ use windows_core::Interface;
 use windows_numerics::{Vector2, Vector3};
 
 const WM_CLOSE_SELF: u32 = WM_APP + 50;
+const T_MOMENTUM: usize = 91;
 const W: f32 = 780.0;
 const H: f32 = 560.0;
 const SIDEBAR_W: f32 = 214.0;
@@ -49,26 +50,67 @@ fn frame_pixels(w: i32, h: i32, radius: f32, hole: (f32, f32, f32, f32), hole_ra
     let blur = hole_radius * 1.1;
     let shade_dy = hole_radius * 0.12;
     let (tone, peak, inner): ([f32; 3], f32, f32) = if dark { ([255.0, 255.0, 255.0], 0.0, 0.07) } else { ([0.0, 0.0, 0.0], 0.10, 0.05) };
+    let solid_px = |shade: f32| -> [u8; 4] {
+        let mut p = [0u8; 4];
+        for c in 0..3 {
+            p[2 - c] = (base[c] * (1.0 - shade) + tone[c] * shade).round() as u8;
+        }
+        p[3] = 255;
+        p
+    };
+    let inner_px = solid_px(inner);
+    let flat_px = solid_px(0.0);
+    let hx0 = (hole.0 + hole_radius + 1.0).max(radius + 2.0).ceil() as i32;
+    let hx1 = (hole.0 + hole.2 - hole_radius - 1.0).min(w as f32 - radius - 2.0).floor() as i32;
+    let hy0 = (hole.1 + shade_dy + hole_radius + 1.0).max(radius + 2.0).ceil() as i32;
+    let hy1 = (hole.1 + shade_dy + hole.3 - hole_radius - 1.0).min(h as f32 - radius - 2.0).floor() as i32;
+    let sx0 = 2.max((radius + 2.0).ceil() as i32);
+    let sx1 = (hole.0 - blur - 1.0).floor() as i32;
+    let sy0 = (radius + 2.0).ceil() as i32;
+    let sy1 = (h as f32 - radius - 2.0).floor() as i32;
+
     let mut out = vec![0u8; (w * h * 4) as usize];
     for y in 0..h {
-        for x in 0..w {
-            let (px, py) = (x as f32 + 0.5, y as f32 + 0.5);
-            let d = round_sdf(px, py, outer, radius);
-            let cov = (0.5 - d).clamp(0.0, 1.0);
-            if cov <= 0.0 {
+        let py = y as f32 + 0.5;
+        let in_hole_y = y >= hy0 && y < hy1;
+        let in_side_y = y >= sy0 && y < sy1;
+        let mut x = 0;
+        while x < w {
+            if in_hole_y && x >= hx0 && x < hx1 {
+                let end = hx1.min(w);
+                let row = &mut out[((y * w + x) * 4) as usize..((y * w + end) * 4) as usize];
+                for px in row.chunks_exact_mut(4) {
+                    px.copy_from_slice(&inner_px);
+                }
+                x = end;
                 continue;
             }
-            let a = cov;
-            let sd = round_sdf(px, py - shade_dy, hole, hole_radius);
-            let shade = if sd <= 0.0 { inner } else { peak * (1.0 - (sd / blur).clamp(0.0, 1.0)).powi(3) };
-            let ring = (cov - (0.5 - (d + 1.0)).clamp(0.0, 1.0)).clamp(0.0, 1.0) * edge_a;
-            let i = ((y * w + x) * 4) as usize;
-            for c in 0..3 {
-                let shaded = base[c] * (1.0 - shade) + tone[c] * shade;
-                let v = shaded * (1.0 - ring) + edge[c] * ring;
-                out[i + 2 - c] = (v * a).round() as u8;
+            if in_side_y && x >= sx0 && x < sx1 {
+                let end = sx1.min(w);
+                let row = &mut out[((y * w + x) * 4) as usize..((y * w + end) * 4) as usize];
+                for px in row.chunks_exact_mut(4) {
+                    px.copy_from_slice(&flat_px);
+                }
+                x = end;
+                continue;
             }
-            out[i + 3] = (a * 255.0).round() as u8;
+            let px = x as f32 + 0.5;
+            let d = round_sdf(px, py, outer, radius);
+            let cov = (0.5 - d).clamp(0.0, 1.0);
+            if cov > 0.0 {
+                let a = cov;
+                let sd = round_sdf(px, py - shade_dy, hole, hole_radius);
+                let shade = if sd <= 0.0 { inner } else { peak * (1.0 - (sd / blur).clamp(0.0, 1.0)).powi(3) };
+                let ring = (cov - (0.5 - (d + 1.0)).clamp(0.0, 1.0)).clamp(0.0, 1.0) * edge_a;
+                let i = ((y * w + x) * 4) as usize;
+                for c in 0..3 {
+                    let shaded = base[c] * (1.0 - shade) + tone[c] * shade;
+                    let v = shaded * (1.0 - ring) + edge[c] * ring;
+                    out[i + 2 - c] = (v * a).round() as u8;
+                }
+                out[i + 3] = (a * 255.0).round() as u8;
+            }
+            x += 1;
         }
     }
     out
@@ -291,6 +333,8 @@ struct Win {
     rec_hotkey: bool,
     frame: Option<windows::UI::Composition::SpriteVisual>,
     frame_key: (i32, i32, bool),
+    body_vis: Option<ContainerVisual>,
+    touch_scroll: nacre_platform::touch::TouchScroll,
 }
 
 thread_local! {
@@ -329,7 +373,7 @@ fn create(comp: &Compositor, init_tab: u8) -> windows_core::Result<()> {
     };
     let _ = popup.panel.set_tier(tier);
     let _ = popup.panel.set_radius(24.0 * dpi);
-    let mut win = Box::new(Win { popup, gfx, comp: comp.clone(), dpi, size: (0.0, 0.0), regions: vec![], cache: HashMap::new(), dragging: None, side: vec![], side_hover: None, side_scroll: 0.0, side_view: (0.0, 0.0), side_bar: None, side_drag: None, press: None, tab: init_tab, scroll: 0.0, content_h: 0.0, history: vec![init_tab], hpos: 0, search: String::new(), search_focus: false, thumbs: HashMap::new(), edit: None, edit_buf: String::new(), rec_hotkey: false, frame: None, frame_key: (0, 0, false) });
+    let mut win = Box::new(Win { popup, gfx, comp: comp.clone(), dpi, size: (0.0, 0.0), regions: vec![], cache: HashMap::new(), dragging: None, side: vec![], side_hover: None, side_scroll: 0.0, side_view: (0.0, 0.0), side_bar: None, side_drag: None, press: None, tab: init_tab, scroll: 0.0, content_h: 0.0, history: vec![init_tab], hpos: 0, search: String::new(), search_focus: false, thumbs: HashMap::new(), edit: None, edit_buf: String::new(), rec_hotkey: false, frame: None, frame_key: (0, 0, false), body_vis: None, touch_scroll: nacre_platform::touch::TouchScroll::default() });
     if let Some(t) = std::env::var("NACRE_TEST_PAGE").ok().and_then(|v| v.parse::<u8>().ok()) {
         win.tab = t;
         win.history = vec![t];
@@ -1551,6 +1595,7 @@ impl Win {
             let _ = viewport.SetClip(&clip);
         }
         let _ = body.SetOffset(Vector3 { X: 0.0, Y: -self.scroll, Z: 0.0 });
+        self.body_vis = Some(body.clone());
         let _ = c.Children().and_then(|k| k.InsertAtTop(&viewport));
         let _ = viewport.Children().and_then(|k| k.InsertAtTop(&body));
 
@@ -1630,6 +1675,29 @@ impl Win {
         used
     }
 
+    fn set_scroll(&mut self, next: f32) {
+        let vh = (H - VIEW_TOP - 10.0) * self.dpi;
+        let max = (self.content_h - vh).max(0.0);
+        let clamped = next.clamp(0.0, max);
+        if (clamped - self.scroll).abs() > 0.05 {
+            self.scroll = clamped;
+            if let Some(b) = &self.body_vis {
+                let _ = b.SetOffset(Vector3 { X: 0.0, Y: -self.scroll, Z: 0.0 });
+            } else {
+                self.render();
+            }
+        }
+    }
+
+    fn set_side_scroll(&mut self, next: f32) {
+        let max = self.side_view.1;
+        let clamped = next.clamp(0.0, max);
+        if (clamped - self.side_scroll).abs() > 0.25 {
+            self.side_scroll = clamped;
+            self.render();
+        }
+    }
+
     fn hit(&self, x: f32, y: f32) -> Option<Action> {
         let d = self.dpi;
         let (vt, vb) = (VIEW_TOP * d, (H - 10.0) * d);
@@ -1707,7 +1775,30 @@ fn with_win<R>(f: impl FnOnce(&mut Win) -> R) -> Option<R> {
 
 unsafe extern "system" fn proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
     match msg {
+        m if m == nacre_platform::touch::WM_TABLET_GESTURE_STATUS => LRESULT(nacre_platform::touch::TABLET_DISABLE_FLAGS),
         WM_MOUSEACTIVATE => LRESULT(MA_NOACTIVATE as isize),
+        WM_TIMER if wp.0 == T_MOMENTUM => {
+            let keep = with_win(|w| {
+                if let Some(step) = w.touch_scroll.step_momentum(w.dpi) {
+                    if w.touch_scroll.target_zone == 0 {
+                        let before = w.side_scroll;
+                        w.set_side_scroll(before + step);
+                        (w.side_scroll - before).abs() > 0.2
+                    } else {
+                        let before = w.scroll;
+                        w.set_scroll(before + step);
+                        (w.scroll - before).abs() > 0.05
+                    }
+                } else {
+                    false
+                }
+            })
+            .unwrap_or(false);
+            if !keep {
+                let _ = KillTimer(Some(hwnd), T_MOMENTUM);
+            }
+            LRESULT(0)
+        }
         WM_NCHITTEST => {
             let mut r = windows::Win32::Foundation::RECT::default();
             let _ = GetWindowRect(hwnd, &mut r);
@@ -1725,30 +1816,31 @@ unsafe extern "system" fn proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> 
             LRESULT(if drag { HTCAPTION } else { HTCLIENT } as isize)
         }
         WM_MOUSEWHEEL => {
+            let _ = KillTimer(Some(hwnd), T_MOMENTUM);
             let delta = ((wp.0 >> 16) as i16) as f32;
             with_win(|w| {
+                w.touch_scroll.cancel();
                 let d = w.dpi;
-                let vh = (H - VIEW_TOP - 10.0) * d;
                 let mut p = windows::Win32::Foundation::POINT::default();
                 let _ = GetCursorPos(&mut p);
                 if ((p.x - w.popup.rect.0) as f32) < SIDEBAR_W * d {
-                    let max = w.side_view.1;
-                    w.side_scroll = (w.side_scroll - delta / 120.0 * 40.0 * d).clamp(0.0, max);
-                    w.render();
+                    w.set_side_scroll(w.side_scroll - delta / 120.0 * 40.0 * d);
                     return;
                 }
-                let max = (w.content_h - vh).max(0.0);
-                w.scroll = (w.scroll - delta / 120.0 * 48.0 * d).clamp(0.0, max);
-                w.render();
+                w.set_scroll(w.scroll - delta / 120.0 * 48.0 * d);
             });
             LRESULT(0)
         }
         WM_LBUTTONDOWN => {
+            let _ = KillTimer(Some(hwnd), T_MOMENTUM);
             let (x, y) = xy(lp);
+            let is_touch = nacre_platform::touch::is_touch_message();
+            let now_ms = windows::Win32::System::SystemInformation::GetTickCount64();
             if GetForegroundWindow() != hwnd {
                 let _ = SetForegroundWindow(hwnd);
             }
             let grabbed = with_win(|w| {
+                w.touch_scroll.cancel();
                 let Some((r, th)) = w.side_bar else { return false };
                 if !(x >= r.0 && x < r.0 + r.2 && y >= r.1 && y < r.1 + r.3) {
                     return false;
@@ -1773,12 +1865,23 @@ unsafe extern "system" fn proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> 
                     w.render();
                     true
                 }
-                Some(_) => {
-                    w.press = Some((x, y));
-                    w.render();
+                hit_opt => {
+                    if is_touch {
+                        let d = w.dpi;
+                        if x < SIDEBAR_W * d && y >= w.side_view.0 && y <= (H - 96.0) * d {
+                            w.touch_scroll.begin(x, y, w.side_scroll, 0, now_ms);
+                            return true;
+                        } else if x >= SIDEBAR_W * d && y >= VIEW_TOP * d {
+                            w.touch_scroll.begin(x, y, w.scroll, 1, now_ms);
+                            return true;
+                        }
+                    }
+                    if hit_opt.is_some() {
+                        w.press = Some((x, y));
+                        w.render();
+                    }
                     false
                 }
-                None => false,
             })
             .unwrap_or(false);
             if started {
@@ -1788,6 +1891,8 @@ unsafe extern "system" fn proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> 
         }
         WM_MOUSEMOVE => {
             let (x, y) = xy(lp);
+            let is_touch = nacre_platform::touch::is_touch_message();
+            let now_ms = windows::Win32::System::SystemInformation::GetTickCount64();
             with_win(|w| {
                 if let (Some(grab), Some((r, th))) = (w.side_drag, w.side_bar) {
                     let max = w.side_view.1;
@@ -1797,6 +1902,22 @@ unsafe extern "system" fn proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> 
                 }
                 if let Some((id, sx, sw)) = w.dragging {
                     w.slide(id, x, sx, sw, false);
+                    return;
+                }
+                if w.touch_scroll.is_active() {
+                    if let Some(next) = w.touch_scroll.update(x, y, w.dpi, now_ms) {
+                        if w.press.take().is_some() {
+                            w.render();
+                        }
+                        if w.touch_scroll.target_zone == 0 {
+                            w.set_side_scroll(next);
+                        } else {
+                            w.set_scroll(next);
+                        }
+                    }
+                    return;
+                }
+                if is_touch {
                     return;
                 }
                 let mut t = TRACKMOUSEEVENT { cbSize: std::mem::size_of::<TRACKMOUSEEVENT>() as u32, dwFlags: TME_LEAVE, hwndTrack: hwnd, dwHoverTime: 0 };
@@ -1878,9 +1999,24 @@ unsafe extern "system" fn proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> 
         }
         WM_LBUTTONUP => {
             let (x, y) = xy(lp);
+            let now_ms = windows::Win32::System::SystemInformation::GetTickCount64();
             let _ = ReleaseCapture();
             if with_win(|w| w.side_drag.take().is_some()).unwrap_or(false) {
                 with_win(|w| w.render());
+                return LRESULT(0);
+            }
+            let pan_done = with_win(|w| {
+                if w.touch_scroll.is_active() {
+                    let (was_pan, coast) = w.touch_scroll.end(now_ms, w.dpi);
+                    if coast {
+                        SetTimer(Some(hwnd), T_MOMENTUM, 16, None);
+                    }
+                    return was_pan;
+                }
+                false
+            })
+            .unwrap_or(false);
+            if pan_done {
                 return LRESULT(0);
             }
             let act = with_win(|w| {
@@ -2206,7 +2342,7 @@ unsafe extern "system" fn proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> 
             let win = WIN.with(|s| s.borrow_mut().take());
             drop(win);
             let _ = DestroyWindow(hwnd);
-            nacre_platform::sys::trim_later(5000);
+            nacre_platform::sys::trim_later(1800);
             log::line("settings", "ditutup");
             LRESULT(0)
         }

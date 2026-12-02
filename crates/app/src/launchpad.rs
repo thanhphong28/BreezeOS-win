@@ -1233,6 +1233,7 @@ unsafe extern "system" fn ctl_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM)
 
 unsafe extern "system" fn lp_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
     match msg {
+        m if m == nacre_platform::touch::WM_TABLET_GESTURE_STATUS => LRESULT(nacre_platform::touch::TABLET_DISABLE_FLAGS),
         WM_NCHITTEST => {
             if !FS_OPEN.load(Ordering::Relaxed) {
                 return LRESULT(HTTRANSPARENT as isize);
@@ -1438,6 +1439,7 @@ unsafe extern "system" fn lp_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
         }
         WM_LBUTTONUP => {
             let _ = ReleaseCapture();
+            let is_touch = nacre_platform::touch::is_touch_message();
             let (x, y) = ((lp.0 as i16) as f32, ((lp.0 >> 16) as i16) as f32);
             enum ClickAct {
                 Stay,
@@ -1453,8 +1455,14 @@ unsafe extern "system" fn lp_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
                         let pages = page_count(s.filtered.len(), s.metrics.per_page);
                         let target = resolve_drag_page(s.page, pages, dx, vx, s.size.0, s.dpi);
                         s.spring_to_page(target);
+                        if is_touch {
+                            s.set_hover(None);
+                        }
                         return ClickAct::Stay;
                     }
+                }
+                if is_touch {
+                    s.set_hover(None);
                 }
 
                 let Some(h) = s.hit_at(x, y) else {

@@ -192,6 +192,7 @@ pub fn spawn_workers(px: i32, count: usize, notify: impl Fn() + Send + Sync + 's
         let tx = res_tx.clone();
         let nf = notify.clone();
         std::thread::spawn(move || {
+            crate::sys::set_thread_eco_qos();
             let com = unsafe { CoInitializeEx(None, COINIT_MULTITHREADED).is_ok() };
             loop {
                 let next = { rx.lock().unwrap_or_else(|e| e.into_inner()).recv() };
@@ -218,6 +219,7 @@ fn spawn_worker_with(px: i32, thumbs: bool, notify: impl Fn() + Send + 'static) 
     let (req_tx, req_rx) = channel::<String>();
     let (res_tx, res_rx) = channel();
     std::thread::spawn(move || {
+        crate::sys::set_thread_eco_qos();
         let com = unsafe { CoInitializeEx(None, COINIT_MULTITHREADED).is_ok() };
         while let Ok(path) = req_rx.recv() {
             let bmp = if thumbs { thumbnail(&path, px).or_else(|| load(&path, px)) } else { load(&path, px) };

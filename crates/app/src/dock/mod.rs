@@ -63,6 +63,7 @@ const TIMER_RECONF: usize = 110;
 const TIMER_TRASH: usize = 111;
 const TIMER_REVEAL: usize = 112;
 const TIMER_PREVIEW_REFRESH: usize = 113;
+const TIMER_TOUCH_HOLD: usize = 114;
 const WM_PIN_SYNC: u32 = WM_APP + 16;
 const TRASH_POLL_MS: u32 = 4000;
 const WM_DISPLAYCHANGE: u32 = 0x007E;
@@ -258,6 +259,8 @@ pub struct Dock {
     hover: Option<usize>,
     press: Option<Press>,
     dragging: Option<usize>,
+    touch_contact: bool,
+    touch_hold_x: Option<f32>,
 
     shown: bool,
     starting: bool,
@@ -457,6 +460,7 @@ impl Dock {
                 0, 0, 400, 120,
                 None, None, Some(hi), None,
             )?;
+            nacre_platform::touch::configure_window(hwnd);
             let mon = dock_monitor_for(slot);
             let dpi = mon.scale() * crate::prefs::ui_scale();
             let screen = mon.area.size();
@@ -555,6 +559,8 @@ impl Dock {
                 hover: None,
                 press: None,
                 dragging: None,
+                touch_contact: false,
+                touch_hold_x: None,
                 shown: true,
                 starting: true,
                 revealing: false,
@@ -1374,6 +1380,13 @@ impl Dock {
     }
 
     fn on_down(&mut self, x: f32, y: f32) {
+        let from_touch = nacre_platform::touch::is_touch_message();
+        self.touch_contact = from_touch;
+        kill(self.hwnd, TIMER_TOUCH_HOLD);
+        self.touch_hold_x = if from_touch { Some(x) } else { None };
+        if from_touch {
+            timer(self.hwnd, TIMER_TOUCH_HOLD, 430);
+        }
         self.start_open_at_press = if crate::prefs::get().start_menu {
             crate::startmenu::is_open_on(self.area)
         } else {
@@ -1389,10 +1402,18 @@ impl Dock {
             unsafe {
                 SetCapture(self.hwnd);
             }
+        } else if from_touch {
+            unsafe {
+                SetCapture(self.hwnd);
+            }
         }
     }
 
     fn drag_update(&mut self, x: f32, y: f32) {
+        if self.touch_hold_x.is_some_and(|hx| (x - hx).abs() > 8.0 * self.dpi) {
+            self.touch_hold_x = None;
+            kill(self.hwnd, TIMER_TOUCH_HOLD);
+        }
         let Some(p) = &self.press else { return };
         if self.dragging.is_none() {
             let far = (x - p.x).abs().max((y - p.y).abs()) > 6.0 * self.dpi;
@@ -1439,14 +1460,20 @@ impl Dock {
     }
 
     fn on_up(&mut self, x: f32, y: f32) {
+        kill(self.hwnd, TIMER_TOUCH_HOLD);
+        self.touch_hold_x = None;
         unsafe {
             let _ = ReleaseCapture();
         }
+        let was_touch = std::mem::take(&mut self.touch_contact) || nacre_platform::touch::is_touch_message();
         let press = self.press.take();
         match (self.dragging.take(), press) {
             (Some(_), Some(p)) => self.finish_drag(x, y, p),
             (None, Some(_)) => self.on_click(x),
             _ => {}
+        }
+        if was_touch {
+            self.on_leave();
         }
     }
 
@@ -1584,6 +1611,10 @@ impl Dock {
     }
 
     fn open_menu(&mut self, x: f32) {
+        self.open_menu_at(x, None);
+    }
+
+    fn open_menu_at(&mut self, x: f32, anchor_screen_x: Option<i32>) {
         crate::startmenu::close();
         crate::launchpad::close();
         self.menu_open = true;
@@ -1635,14 +1666,17 @@ impl Dock {
         if self.menu.is_none() {
             self.menu = Menu::new(&self.comp, self.hwnd, self.dpi, self.tier).ok();
         }
-        let mut pt = POINT::default();
-        unsafe {
-            let _ = GetCursorPos(&mut pt);
-        }
+        let sx = anchor_screen_x.unwrap_or_else(|| {
+            let mut pt = POINT::default();
+            unsafe {
+                let _ = GetCursorPos(&mut pt);
+            }
+            pt.x
+        });
         let bottom = self.win_pos.1 + self.card_y as i32 - (6.0 * self.dpi) as i32;
-        log::line("DOCK", &format!("menu: kursor=({},{}) bawah={bottom} dari klik x={x}", pt.x, pt.y));
+        log::line("DOCK", &format!("menu: x={sx} bawah={bottom} dari klik x={x}"));
         if let Some(m) = self.menu.as_mut() {
-            if let Err(e) = m.show(&self.comp, &self.gfx, items, pt.x, bottom) {
+            if let Err(e) = m.show(&self.comp, &self.gfx, items, sx, bottom) {
                 log::line("menu", &format!("gagal: {e}"));
                 self.on_menu_close();
             }
@@ -2024,6 +2058,20 @@ impl Dock {
                 }
                 timer(self.hwnd, TIMER_TRASH, TRASH_POLL_MS);
             }
+            TIMER_TOUCH_HOLD => {
+                kill(self.hwnd, TIMER_TOUCH_HOLD);
+                if let Some(hx) = self.touch_hold_x.take() {
+                    if self.dragging.is_none() {
+                        unsafe {
+                            let _ = ReleaseCapture();
+                        }
+                        self.press = None;
+                        self.touch_contact = false;
+                        self.open_menu_at(hx, Some(self.win_pos.0 + hx as i32));
+                        self.on_leave();
+                    }
+                }
+            }
             _ => {}
         }
     }
@@ -2074,11 +2122,17 @@ fn xy(lp: LPARAM) -> (f32, f32) {
 
 unsafe extern "system" fn proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
     match msg {
+        m if m == nacre_platform::touch::WM_TABLET_GESTURE_STATUS => LRESULT(nacre_platform::touch::TABLET_DISABLE_FLAGS),
         WM_MOUSEACTIVATE => LRESULT(MA_NOACTIVATE as isize),
         WM_MOUSEMOVE => {
             let (x, y) = xy(lp);
+            let is_touch = nacre_platform::touch::is_touch_message();
             with_dock(hwnd, |d| {
-                if !d.tracking {
+                if is_touch && d.touch_hold_x.is_some_and(|hx| (x - hx).abs() > 8.0 * d.dpi) {
+                    d.touch_hold_x = None;
+                    kill(hwnd, TIMER_TOUCH_HOLD);
+                }
+                if !is_touch && !d.tracking {
                     let mut t = TRACKMOUSEEVENT {
                         cbSize: std::mem::size_of::<TRACKMOUSEEVENT>() as u32,
                         dwFlags: TME_LEAVE,

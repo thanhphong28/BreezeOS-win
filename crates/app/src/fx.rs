@@ -21,10 +21,63 @@ use windows_core::{Interface, HSTRING};
 use windows_numerics::{Matrix3x2, Vector2, Vector3};
 
 const WM_FX: u32 = WM_APP + 60;
+const WM_SNAP_READY: u32 = WM_APP + 61;
 const T_CAPTURE: usize = 1;
 const T_REFRESH: usize = 2;
 const T_HIDE: usize = 3;
 const T_RESTORE: usize = 4;
+const REFRESH_MS: u32 = 15_000;
+const MAX_PARKED: usize = 4;
+
+struct SnapJob {
+    req: Option<(isize, isize)>,
+    ready: Option<(isize, snapshot::Shot)>,
+}
+
+static SNAP_JOB: std::sync::OnceLock<std::sync::Arc<(Mutex<SnapJob>, std::sync::Condvar)>> = std::sync::OnceLock::new();
+
+fn request_snap_async(target: isize, notify_hwnd: HWND) {
+    let pair = SNAP_JOB
+        .get_or_init(|| {
+            let arc = std::sync::Arc::new((
+                Mutex::new(SnapJob { req: None, ready: None }),
+                std::sync::Condvar::new(),
+            ));
+            let worker = arc.clone();
+            let _ = std::thread::Builder::new().name("breezeos-fx-snap".into()).spawn(move || {
+                sys::set_thread_eco_qos();
+                let (lock, cvar) = &*worker;
+                loop {
+                    let (hwnd, notify) = {
+                        let mut g = lock.lock().unwrap_or_else(|e| e.into_inner());
+                        while g.req.is_none() {
+                            g = cvar.wait(g).unwrap_or_else(|e| e.into_inner());
+                        }
+                        g.req.take().unwrap()
+                    };
+                    if let Some(shot) = snapshot::capture_adaptive(hwnd).filter(|s| !crate::stage::blank(&s.bmp)) {
+                        let mut g = lock.lock().unwrap_or_else(|e| e.into_inner());
+                        g.ready = Some((hwnd, shot));
+                        drop(g);
+                        unsafe {
+                            let _ = PostMessageW(Some(HWND(notify as *mut _)), WM_SNAP_READY, WPARAM(0), LPARAM(0));
+                        }
+                    }
+                }
+            });
+            arc
+        })
+        .clone();
+    let (lock, cvar) = &*pair;
+    let mut g = lock.lock().unwrap_or_else(|e| e.into_inner());
+    g.req = Some((target, notify_hwnd.0 as isize));
+    cvar.notify_one();
+}
+
+fn take_ready_snap() -> Option<(isize, snapshot::Shot)> {
+    let pair = SNAP_JOB.get()?;
+    pair.0.lock().unwrap_or_else(|e| e.into_inner()).ready.take()
+}
 
 static FX_HWND: AtomicIsize = AtomicIsize::new(0);
 static FLAGGED: Mutex<Vec<isize>> = Mutex::new(Vec::new());
@@ -198,7 +251,7 @@ pub fn init(host: &Host) -> windows_core::Result<()> {
         tracker::install(noop);
         tracker::install_fx(hook);
         if enabled() {
-            SetTimer(Some(hwnd), T_REFRESH, 4000, None);
+            SetTimer(Some(hwnd), T_REFRESH, REFRESH_MS, None);
             let fg = focus::foreground();
             if eligible(fg) {
                 flag(fg);
@@ -236,14 +289,29 @@ fn shadow_bitmap(w: i32, h: i32, m: i32, dy: f32, radius: f32, k: i32) -> (u32, 
     let peak = 0.26f32;
     let mut out = vec![0u8; (bw * bh * 4) as usize];
     for y in 0..bh {
+        let py = (y as f32 + 0.5) * k as f32;
+        let wy = (py - wcy).abs() - (hy - r);
+        let qy = (py - cy).abs() - (hy - r);
+        if qy >= blur + r {
+            continue;
+        }
         for x in 0..bw {
-            let (px, py) = ((x as f32 + 0.5) * k as f32, (y as f32 + 0.5) * k as f32);
-            let (qx, qy) = ((px - cx).abs() - (hx - r), (py - cy).abs() - (hy - r));
+            let px = (x as f32 + 0.5) * k as f32;
+            let wx = (px - wcx).abs() - (hx - r);
+            if wx <= -4.0 && wy <= -4.0 {
+                continue;
+            }
+            let qx = (px - cx).abs() - (hx - r);
+            if qx >= blur + r {
+                continue;
+            }
             let d = (qx.max(0.0).powi(2) + qy.max(0.0).powi(2)).sqrt() + qx.max(qy).min(0.0) - r;
+            if d >= blur {
+                continue;
+            }
             let t = (d / blur).clamp(0.0, 1.0);
             let a_sh = peak * (1.0 - t) * (1.0 - t) * (1.0 - t);
             // Hollow out the window interior so even transient topmost races can never dim the client area.
-            let (wx, wy) = ((px - wcx).abs() - (hx - r), (py - wcy).abs() - (hy - r));
             let d_win = (wx.max(0.0).powi(2) + wy.max(0.0).powi(2)).sqrt() + wx.max(wy).min(0.0) - r;
             let mask = ((d_win + 4.0) / 4.0).clamp(0.0, 1.0);
             let i = ((y * bw + x) * 4) as usize;
@@ -638,7 +706,7 @@ impl Fx {
         if playing {
             return;
         }
-        let shot = snapshot::capture(h, 1).filter(|s| !crate::stage::blank(&s.bmp));
+        let shot = snapshot::capture_adaptive(h).filter(|s| !crate::stage::blank(&s.bmp));
         match shot {
             Some(shot) => {
                 unsafe {
@@ -673,16 +741,36 @@ impl Fx {
         }
     }
 
-    fn capture_current(&mut self) {
+    fn capture_current(&mut self, periodic: bool) {
+        self.parked.retain(|p| focus::is_alive(p.hwnd) && focus::is_minimized(p.hwnd));
         let h = self.current;
         if h == 0 || !enabled() || !eligible(h) || focus::is_minimized(h) || park::is_parked(h) {
             return;
         }
+        if periodic && self.snap.as_ref().is_some_and(|s| s.hwnd == h) && sys::idle_ms() > (REFRESH_MS as u64 + 1_000) {
+            return;
+        }
+        request_snap_async(h, self.hwnd);
+    }
+
+    fn on_snap_ready(&mut self) {
+        let Some((h, shot)) = take_ready_snap() else { return };
+        if !enabled() || h != self.current || !eligible(h) || focus::is_minimized(h) || park::is_parked(h) {
+            return;
+        }
         let t0 = std::time::Instant::now();
-        let Some(shot) = snapshot::capture(h, 1) else { return };
-        let t_cap = t0.elapsed();
         if let Ok(surface) = self.gfx.surface_from_bgra(shot.bmp.w, shot.bmp.h, &shot.bmp.bgra) {
-            log::line("fx", &format!("tangkap hwnd={h} {}x{} (px {}x{}) ambil={}ms unggah={}ms", shot.rect.2, shot.rect.3, shot.bmp.w, shot.bmp.h, t_cap.as_millis(), (t0.elapsed() - t_cap).as_millis()));
+            log::line(
+                "fx",
+                &format!(
+                    "tangkap hwnd={h} {}x{} (px {}x{}) unggah={}ms",
+                    shot.rect.2,
+                    shot.rect.3,
+                    shot.bmp.w,
+                    shot.bmp.h,
+                    t0.elapsed().as_millis()
+                ),
+            );
             self.snap = Some(Snap { hwnd: h, rect: shot.rect, surface });
         }
     }
@@ -725,10 +813,11 @@ impl Fx {
                         crate::dock::reveal_at(icon, START_DELAY + Kind::Minimize.ms() + 450);
                         let keep = s.clone();
                         self.play(surface, rect, icon, Kind::Minimize);
-                        self.parked.retain(|p| p.hwnd != h);
+                        self.parked.retain(|p| p.hwnd != h && focus::is_alive(p.hwnd) && focus::is_minimized(p.hwnd));
                         self.parked.push(keep);
-                        if self.parked.len() > 8 {
+                        if self.parked.len() > MAX_PARKED {
                             self.parked.remove(0);
+                            sys::trim_later(3000);
                         }
                     }
                 }
@@ -897,7 +986,7 @@ impl Fx {
             self.shadow_target = h;
             self.shadow_rect = (x, y, w, ht);
             unsafe {
-                SetTimer(Some(self.hwnd), T_SHADOW_WATCH, 250, None);
+                SetTimer(Some(self.hwnd), T_SHADOW_WATCH, 1200, None);
             }
         }
     }
@@ -927,7 +1016,7 @@ impl Fx {
         }
         unsafe {
             if enabled() {
-                SetTimer(Some(self.hwnd), T_REFRESH, 4000, None);
+                SetTimer(Some(self.hwnd), T_REFRESH, REFRESH_MS, None);
                 if self.current == 0 {
                     let fg = focus::foreground();
                     if eligible(fg) {
@@ -940,8 +1029,10 @@ impl Fx {
                 let _ = KillTimer(Some(self.hwnd), T_REFRESH);
                 self.end_open();
                 self.snap = None;
+                self.parked.clear();
                 self.hide_overlay();
                 restore_all();
+                sys::trim_later(1500);
             }
         }
     }
@@ -952,6 +1043,10 @@ unsafe extern "system" fn proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> 
         WM_MOUSEACTIVATE => LRESULT(MA_NOACTIVATE as isize),
         WM_FX => {
             with_fx(|fx| fx.on_event(wp.0 as u32, lp.0));
+            LRESULT(0)
+        }
+        WM_SNAP_READY => {
+            with_fx(|fx| fx.on_snap_ready());
             LRESULT(0)
         }
         prefs::WM_PREFS => {
@@ -976,7 +1071,8 @@ unsafe extern "system" fn proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> 
                 T_SHADOW_WATCH => fx.watch_shadow(),
                 T_OPEN_POLL => fx.poll_open(),
                 T_OPEN_END => fx.end_open(),
-                T_CAPTURE | T_REFRESH => fx.capture_current(),
+                T_CAPTURE => fx.capture_current(false),
+                T_REFRESH => fx.capture_current(true),
                 T_HIDE => {
                     fx.hide_overlay();
                     fx.pending_restore = None;

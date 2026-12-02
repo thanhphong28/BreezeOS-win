@@ -52,6 +52,7 @@ impl Popup {
                 0, 0, 10, 10,
                 None, None, Some(hi), None,
             )?;
+            nacre_platform::touch::configure_window(hwnd);
             let surface = attach(comp, hwnd, (10.0, 10.0))?;
             let panel = GlassPanel::new(comp, &surface.root, glass)?;
             let content = comp.CreateContainerVisual()?;

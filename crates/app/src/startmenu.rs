@@ -25,8 +25,8 @@ use windows::UI::Composition::{
 use windows::Win32::Foundation::{HINSTANCE, HWND, LPARAM, LRESULT, WPARAM};
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::UI::Input::KeyboardAndMouse::{
-    GetKeyState, SetFocus, TrackMouseEvent, TME_LEAVE, TRACKMOUSEEVENT, VK_BACK, VK_CONTROL, VK_DOWN, VK_ESCAPE,
-    VK_LEFT, VK_RETURN, VK_RIGHT, VK_TAB, VK_UP,
+    GetKeyState, ReleaseCapture, SetCapture, SetFocus, TrackMouseEvent, TME_LEAVE, TRACKMOUSEEVENT, VK_BACK,
+    VK_CONTROL, VK_DOWN, VK_ESCAPE, VK_LEFT, VK_RETURN, VK_RIGHT, VK_TAB, VK_UP,
 };
 use windows::Win32::UI::WindowsAndMessaging::*;
 use windows_core::{Interface, HSTRING};
@@ -36,6 +36,7 @@ const WM_APPS: u32 = WM_APP + 190;
 const WM_CLOSE_START: u32 = WM_APP + 191;
 const WM_MOUSELEAVE_START: u32 = 0x02A3;
 const T_FINISH: usize = 1;
+const T_MOMENTUM: usize = 2;
 const COLS: usize = 4;
 
 static START_CTL: AtomicIsize = AtomicIsize::new(0);
@@ -120,6 +121,7 @@ struct StartWin {
     hits: Vec<(Rect, Hit)>,
     text_cache: HashMap<String, (CompositionDrawingSurface, i32, i32)>,
     icon_cache: HashMap<String, Option<CompositionDrawingSurface>>,
+    touch_scroll: nacre_platform::touch::TouchScroll,
 }
 
 thread_local! {
@@ -450,6 +452,7 @@ fn create(comp: &Compositor, area: Area) -> windows_core::Result<Box<StartWin>> 
         hits: Vec::new(),
         text_cache: HashMap::new(),
         icon_cache: HashMap::new(),
+        touch_scroll: nacre_platform::touch::TouchScroll::default(),
     });
     w.recount();
     Ok(w)
@@ -1147,6 +1150,26 @@ unsafe extern "system" fn ctl_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM)
 
 unsafe extern "system" fn start_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
     match msg {
+        m if m == nacre_platform::touch::WM_TABLET_GESTURE_STATUS => LRESULT(nacre_platform::touch::TABLET_DISABLE_FLAGS),
+        WM_TIMER if wp.0 == T_MOMENTUM => {
+            let keep = with_start(|s| {
+                if let Some(step) = s.touch_scroll.step_momentum(s.dpi) {
+                    let max_sc = (s.content_h - s.view_h).max(0.0);
+                    let next = (s.gscroll + step).clamp(0.0, max_sc);
+                    if (next - s.gscroll).abs() > 0.25 {
+                        s.gscroll = next;
+                        s.render();
+                        return true;
+                    }
+                }
+                false
+            })
+            .unwrap_or(false);
+            if !keep {
+                let _ = KillTimer(Some(hwnd), T_MOMENTUM);
+            }
+            LRESULT(0)
+        }
         WM_CHAR => {
             let c = wp.0 as u32;
             if c >= 32 && c != 127 && !ctrl_down() {
@@ -1230,8 +1253,10 @@ unsafe extern "system" fn start_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARA
             LRESULT(0)
         }
         WM_MOUSEWHEEL => {
+            let _ = KillTimer(Some(hwnd), T_MOMENTUM);
             let delta = ((wp.0 >> 16) as i16) as f32 / 120.0;
             with_start(|s| {
+                s.touch_scroll.cancel();
                 if s.query.trim().is_empty() {
                     let max_sc = (s.content_h - s.view_h).max(0.0);
                     let next = (s.gscroll - delta * 56.0 * s.dpi).clamp(0.0, max_sc);
@@ -1247,9 +1272,46 @@ unsafe extern "system" fn start_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARA
             });
             LRESULT(0)
         }
+        WM_LBUTTONDOWN => {
+            let _ = KillTimer(Some(hwnd), T_MOMENTUM);
+            let (x, y) = ((lp.0 as i16) as f32, ((lp.0 >> 16) as i16) as f32);
+            if nacre_platform::touch::is_touch_message() {
+                let now_ms = windows::Win32::System::SystemInformation::GetTickCount64();
+                let arm = with_start(|s| {
+                    s.touch_scroll.cancel();
+                    if s.query.trim().is_empty() && s.content_h > s.view_h + 1.0 {
+                        s.touch_scroll.begin(x, y, s.gscroll, 1, now_ms);
+                        return true;
+                    }
+                    false
+                })
+                .unwrap_or(false);
+                if arm {
+                    let _ = SetCapture(hwnd);
+                }
+            }
+            LRESULT(0)
+        }
         WM_MOUSEMOVE => {
             let (x, y) = ((lp.0 as i16) as f32, ((lp.0 >> 16) as i16) as f32);
+            let is_touch = nacre_platform::touch::is_touch_message();
+            let now_ms = windows::Win32::System::SystemInformation::GetTickCount64();
             with_start(|s| {
+                if s.touch_scroll.is_active() {
+                    if let Some(next) = s.touch_scroll.update(x, y, s.dpi, now_ms) {
+                        let max_sc = (s.content_h - s.view_h).max(0.0);
+                        let clamped = next.clamp(0.0, max_sc);
+                        if (clamped - s.gscroll).abs() > 0.4 {
+                            s.gscroll = clamped;
+                            s.hover = None;
+                            s.render();
+                        }
+                    }
+                    return;
+                }
+                if is_touch {
+                    return;
+                }
                 if !s.tracking {
                     let mut t = TRACKMOUSEEVENT {
                         cbSize: std::mem::size_of::<TRACKMOUSEEVENT>() as u32,
@@ -1291,8 +1353,28 @@ unsafe extern "system" fn start_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARA
             LRESULT(0)
         }
         WM_LBUTTONUP => {
+            let _ = ReleaseCapture();
+            let is_touch = nacre_platform::touch::is_touch_message();
+            let now_ms = windows::Win32::System::SystemInformation::GetTickCount64();
             let (x, y) = ((lp.0 as i16) as f32, ((lp.0 >> 16) as i16) as f32);
+            let pan_done = with_start(|s| {
+                if s.touch_scroll.is_active() {
+                    let (was_pan, coast) = s.touch_scroll.end(now_ms, s.dpi);
+                    if coast {
+                        SetTimer(Some(hwnd), T_MOMENTUM, 16, None);
+                    }
+                    return was_pan;
+                }
+                false
+            })
+            .unwrap_or(false);
+            if pan_done {
+                return LRESULT(0);
+            }
             let run = with_start(|s| {
+                if is_touch {
+                    s.hover = None;
+                }
                 let Some(h) = s.hits.iter().rfind(|(r, _)| hit(*r, x, y)).map(|(_, k)| *k) else { return Run::None };
                 match h {
                     Hit::ClearQuery => {

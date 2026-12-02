@@ -252,7 +252,7 @@ fn main() {
     if let Err(e) = widgets::init(&host.compositor) {
         log::line("widgets", &format!("gagal: {e}"));
     }
-    nacre_platform::sys::trim_later(20_000);
+    nacre_platform::sys::trim_later(4_500);
     if args.open_widgets {
         widgets::open_gallery();
     }

@@ -206,6 +206,23 @@ const WM_SHOWQR: u32 = WM_APP + 97;
 const WM_SHELFICON: u32 = WM_APP + 98;
 const WM_MASCOT: u32 = WM_APP + 99;
 const WM_NOTIF: u32 = WM_APP + 100;
+const WM_DISMISS_OUTSIDE: u32 = WM_APP + 101;
+
+pub fn dismiss_from_outside() {
+    let list: Vec<isize> = NOTCHES.lock().map(|g| g.clone()).unwrap_or_default();
+    if list.is_empty() {
+        let h = NOTCH_HWND.load(Ordering::Relaxed);
+        if h != 0 {
+            post(h, WM_DISMISS_OUTSIDE);
+        }
+        return;
+    }
+    for h in list {
+        if h != 0 {
+            post(h, WM_DISMISS_OUTSIDE);
+        }
+    }
+}
 
 pub fn trigger_mascot() {
     let list: Vec<isize> = NOTCHES.lock().map(|g| g.clone()).unwrap_or_default();
@@ -478,6 +495,7 @@ pub struct Notch {
     notifs: Option<nacre_platform::notifs::Watcher>,
     notif_icons: std::collections::HashMap<String, CompositionDrawingSurface>,
     swipe: state::TabSwipe,
+    touch_ges: nacre_platform::touch::NotchTouch,
     prev_tab: Option<Tab>,
     tab_slide_dir: i8,
     mascot_on: bool,
@@ -514,6 +532,7 @@ impl Notch {
                 0, 0, 400, 200,
                 None, None, Some(hi), None,
             )?;
+            nacre_platform::touch::configure_window(hwnd);
             let mon = notch_monitor_for(slot);
             let (base_dpi, dpi, scales) = notch_metrics(&mon);
             let area = mon.area;
@@ -656,6 +675,7 @@ impl Notch {
                 notifs: None,
                 notif_icons: std::collections::HashMap::new(),
                 swipe: state::TabSwipe::default(),
+                touch_ges: nacre_platform::touch::NotchTouch::default(),
                 prev_tab: None,
                 tab_slide_dir: 0,
                 mascot_on: false,
@@ -2096,7 +2116,7 @@ impl Notch {
                 self.render();
             }
         }
-        timer(self.hwnd, T_PRIVACY, 2500);
+        timer(self.hwnd, T_PRIVACY, 5000);
     }
 
     fn on_move(&mut self) {
@@ -3173,6 +3193,7 @@ fn xy(lp: LPARAM) -> (f32, f32) {
 
 unsafe extern "system" fn proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
     match msg {
+        m if m == nacre_platform::touch::WM_TABLET_GESTURE_STATUS => LRESULT(nacre_platform::touch::TABLET_DISABLE_FLAGS),
         WM_MOUSEACTIVATE => {
             if with(hwnd, |d| d.todo_edit.is_some()).unwrap_or(false) {
                 LRESULT(MA_ACTIVATE as isize)
@@ -3208,17 +3229,60 @@ unsafe extern "system" fn proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> 
         }
         WM_LBUTTONDOWN => {
             let (x, y) = xy(lp);
-            if with(hwnd, |d| d.on_down(x, y)).unwrap_or(false) {
+            let is_touch = nacre_platform::touch::is_touch_message();
+            let capture = with(hwnd, |d| {
+                if d.on_down(x, y) {
+                    return true;
+                }
+                if is_touch && matches!(d.mode, Mode::Open(_)) {
+                    d.touch_ges.begin(x, y);
+                    return true;
+                }
+                false
+            })
+            .unwrap_or(false);
+            if capture {
                 let _ = windows::Win32::UI::Input::KeyboardAndMouse::SetCapture(hwnd);
             }
             LRESULT(0)
         }
         WM_MOUSEMOVE => {
             let (x, y) = xy(lp);
+            let is_touch = nacre_platform::touch::is_touch_message();
             with(hwnd, |d| {
+                if d.touch_ges.is_active() {
+                    match d.touch_ges.update(x, y, d.dpi) {
+                        nacre_platform::touch::NotchTouchAct::StepTab(step) => {
+                            if let Mode::Open(cur) = d.mode {
+                                if d.todo_edit.is_some() {
+                                    d.suspend_edit();
+                                }
+                                let i = Tab::ALL.iter().position(|t| *t == cur).unwrap_or(0) as i32;
+                                let n = Tab::ALL.len() as i32;
+                                let next = Tab::ALL[(i + step).rem_euclid(n) as usize];
+                                d.tab_slide_dir = if step > 0 { 1 } else { -1 };
+                                d.dispatch(Event::SelectTab(next));
+                            }
+                        }
+                        nacre_platform::touch::NotchTouchAct::Collapse => {
+                            let _ = windows::Win32::UI::Input::KeyboardAndMouse::ReleaseCapture();
+                            if d.todo_edit.is_some() {
+                                d.suspend_edit();
+                            }
+                            d.on_hover(-1.0, -1.0);
+                            d.tracking = false;
+                            kill(hwnd, T_LEAVE);
+                            d.dispatch(Event::Leave);
+                        }
+                        nacre_platform::touch::NotchTouchAct::None => {}
+                    }
+                    return;
+                }
                 d.on_drag(x);
-                d.on_move();
-                d.on_hover(x, y);
+                if !is_touch {
+                    d.on_move();
+                    d.on_hover(x, y);
+                }
             });
             LRESULT(0)
         }
@@ -3306,6 +3370,21 @@ unsafe extern "system" fn proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> 
             with(hwnd, |d| d.on_notifs());
             LRESULT(0)
         }
+        WM_DISMISS_OUTSIDE => {
+            with(hwnd, |d| {
+                if matches!(d.mode, Mode::Open(_)) && !d.menu.as_ref().is_some_and(|m| m.is_open()) {
+                    if d.todo_edit.is_some() {
+                        d.suspend_edit();
+                    }
+                    d.touch_ges.end(d.dpi);
+                    d.on_hover(-1.0, -1.0);
+                    d.tracking = false;
+                    kill(hwnd, T_LEAVE);
+                    d.dispatch(Event::Leave);
+                }
+            });
+            LRESULT(0)
+        }
         WM_AFTERDROP => {
             let pending = with(hwnd, |d| std::mem::take(&mut d.pending)).unwrap_or_default();
             after_drop(&pending, wp.0);
@@ -3338,11 +3417,27 @@ unsafe extern "system" fn proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> 
         }
         WM_LBUTTONUP => {
             let (x, y) = xy(lp);
+            let is_touch = nacre_platform::touch::is_touch_message();
             let _ = windows::Win32::UI::Input::KeyboardAndMouse::ReleaseCapture();
-            if with(hwnd, |d| d.on_up()).unwrap_or(false) {
+            let consumed = with(hwnd, |d| {
+                if d.touch_ges.is_active() && d.touch_ges.end(d.dpi) {
+                    d.on_hover(-1.0, -1.0);
+                    return true;
+                }
+                d.on_up()
+            })
+            .unwrap_or(false);
+            if consumed {
                 return LRESULT(0);
             }
-            with(hwnd, |d| d.on_click(x, y));
+            with(hwnd, |d| {
+                d.on_click(x, y);
+                if is_touch {
+                    d.on_hover(-1.0, -1.0);
+                    d.tracking = false;
+                    kill(hwnd, T_LEAVE);
+                }
+            });
             LRESULT(0)
         }
         WM_MOUSEWHEEL => {

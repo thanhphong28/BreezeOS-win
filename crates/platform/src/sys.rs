@@ -217,6 +217,51 @@ pub fn utc_offset_min() -> i32 {
 }
 
 static TRIM_GEN: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+static TRIM_RUNNING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+static TRIM_DUE_MS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
+/// Places the calling background worker thread into Windows 11 Efficiency Mode (EcoQoS)
+/// with below-normal scheduling priority so background work never steals turbo clocks
+/// or frame budget from the 60fps UI compositor thread.
+pub fn set_thread_eco_qos() {
+    use windows::Win32::System::Threading::{
+        GetCurrentThread, SetThreadInformation, SetThreadPriority, ThreadPowerThrottling,
+        THREAD_POWER_THROTTLING_CURRENT_VERSION, THREAD_POWER_THROTTLING_EXECUTION_SPEED,
+        THREAD_POWER_THROTTLING_STATE, THREAD_PRIORITY_BELOW_NORMAL,
+    };
+    unsafe {
+        let thread = GetCurrentThread();
+        let _ = SetThreadPriority(thread, THREAD_PRIORITY_BELOW_NORMAL);
+        let state = THREAD_POWER_THROTTLING_STATE {
+            Version: THREAD_POWER_THROTTLING_CURRENT_VERSION,
+            ControlMask: THREAD_POWER_THROTTLING_EXECUTION_SPEED,
+            StateMask: THREAD_POWER_THROTTLING_EXECUTION_SPEED,
+        };
+        let _ = SetThreadInformation(
+            thread,
+            ThreadPowerThrottling,
+            &state as *const _ as *const _,
+            std::mem::size_of::<THREAD_POWER_THROTTLING_STATE>() as u32,
+        );
+    }
+}
+
+/// Milliseconds elapsed since the last system-wide keyboard, mouse, or touch input.
+pub fn idle_ms() -> u64 {
+    use windows::Win32::System::SystemInformation::GetTickCount;
+    use windows::Win32::UI::Input::KeyboardAndMouse::{GetLastInputInfo, LASTINPUTINFO};
+    let mut info = LASTINPUTINFO {
+        cbSize: std::mem::size_of::<LASTINPUTINFO>() as u32,
+        dwTime: 0,
+    };
+    unsafe {
+        if GetLastInputInfo(&mut info).as_bool() {
+            GetTickCount().wrapping_sub(info.dwTime) as u64
+        } else {
+            0
+        }
+    }
+}
 
 pub fn trim_memory() {
     use windows::Win32::System::Threading::{GetCurrentProcess, SetProcessWorkingSetSize};
@@ -227,13 +272,28 @@ pub fn trim_memory() {
 
 pub fn trim_later(ms: u64) {
     use std::sync::atomic::Ordering;
-    let gen = TRIM_GEN.fetch_add(1, Ordering::Relaxed) + 1;
-    let _ = std::thread::Builder::new().name("breezeos-trim".into()).spawn(move || {
-        std::thread::sleep(std::time::Duration::from_millis(ms));
-        if TRIM_GEN.load(Ordering::Relaxed) == gen {
-            trim_memory();
+    let now = unsafe { windows::Win32::System::SystemInformation::GetTickCount64() };
+    TRIM_DUE_MS.store(now.saturating_add(ms), Ordering::Relaxed);
+    let _ = TRIM_GEN.fetch_add(1, Ordering::Relaxed);
+    if TRIM_RUNNING.compare_exchange(false, true, Ordering::AcqRel, Ordering::Relaxed).is_err() {
+        return;
+    }
+    let ok = std::thread::Builder::new().name("breezeos-trim".into()).spawn(move || {
+        set_thread_eco_qos();
+        loop {
+            let cur = unsafe { windows::Win32::System::SystemInformation::GetTickCount64() };
+            let due = TRIM_DUE_MS.load(Ordering::Relaxed);
+            if cur >= due {
+                trim_memory();
+                TRIM_RUNNING.store(false, Ordering::Release);
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis((due - cur).min(2000)));
         }
     });
+    if ok.is_err() {
+        TRIM_RUNNING.store(false, Ordering::Release);
+    }
 }
 
 #[cfg(test)]

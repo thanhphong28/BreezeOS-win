@@ -36,6 +36,18 @@ pub struct Shot {
     pub bmp: Bitmap,
 }
 
+/// Chooses an integer downscale factor so High-DPI / 4K+ window transition snapshots
+/// stay crisp (~1080p–1200p) while cutting transient GDI/VRAM footprint by 4x–9x.
+pub fn adaptive_shrink(w: i32, h: i32) -> u32 {
+    let max_dim = w.max(h).max(1) as u32;
+    max_dim.div_ceil(1980).clamp(1, 3)
+}
+
+pub fn capture_adaptive(hwnd: isize) -> Option<Shot> {
+    let (_, _, fw, fh) = frame_rect(hwnd)?;
+    capture(hwnd, adaptive_shrink(fw, fh))
+}
+
 pub fn frame_rect(hwnd: isize) -> Option<(i32, i32, i32, i32)> {
     unsafe {
         let h = HWND(hwnd as *mut _);
@@ -113,23 +125,33 @@ pub fn capture(hwnd: isize, shrink: u32) -> Option<Shot> {
                     px[3] = 255;
                 }
             }
-            let band = radius.ceil() as i32 + 1;
+            apply_round_corners(&mut out, ow, oh, radius);
+            SelectObject(dc, old);
+            let _ = DeleteObject(HGDIOBJ(dib.0));
+            let _ = DeleteDC(dc);
+            if !ok {
+                return None;
+            }
+            return Some(Shot { rect: (fx, fy, fw, fh), bmp: Bitmap { w: ow as u32, h: oh as u32, bgra: out } });
+        }
+        if s == 2 && (ratio - 1.0).abs() < f32::EPSILON && cx + ow * 2 <= ww && cy + oh * 2 <= wh {
+            let stride = (ww * 4) as usize;
             for y in 0..oh {
-                if y >= band && y < oh - band {
-                    continue;
-                }
-                for x in 0..ow {
-                    if x >= band && x < ow - band {
-                        continue;
-                    }
-                    let a = corner_alpha(x as f32 + 0.5, y as f32 + 0.5, ow as f32, oh as f32, radius) as u32;
-                    let o = ((y * ow + x) * 4) as usize;
-                    out[o] = (out[o] as u32 * a / 255) as u8;
-                    out[o + 1] = (out[o + 1] as u32 * a / 255) as u8;
-                    out[o + 2] = (out[o + 2] as u32 * a / 255) as u8;
-                    out[o + 3] = a as u8;
+                let r0 = (((cy + y * 2) * ww + cx) * 4) as usize;
+                let r1 = r0 + stride;
+                let row0 = &src[r0..r0 + (ow * 8) as usize];
+                let row1 = &src[r1..r1 + (ow * 8) as usize];
+                let dst = &mut out[(y * ow * 4) as usize..((y + 1) * ow * 4) as usize];
+                for x in 0..ow as usize {
+                    let s0 = x * 8;
+                    let d0 = x * 4;
+                    dst[d0] = ((row0[s0] as u32 + row0[s0 + 4] as u32 + row1[s0] as u32 + row1[s0 + 4] as u32 + 2) >> 2) as u8;
+                    dst[d0 + 1] = ((row0[s0 + 1] as u32 + row0[s0 + 5] as u32 + row1[s0 + 1] as u32 + row1[s0 + 5] as u32 + 2) >> 2) as u8;
+                    dst[d0 + 2] = ((row0[s0 + 2] as u32 + row0[s0 + 6] as u32 + row1[s0 + 2] as u32 + row1[s0 + 6] as u32 + 2) >> 2) as u8;
+                    dst[d0 + 3] = 255;
                 }
             }
+            apply_round_corners(&mut out, ow, oh, radius);
             SelectObject(dc, old);
             let _ = DeleteObject(HGDIOBJ(dib.0));
             let _ = DeleteDC(dc);
@@ -155,14 +177,14 @@ pub fn capture(hwnd: isize, shrink: u32) -> Option<Shot> {
                     }
                 }
                 let n = n.max(1);
-                let a = corner_alpha(x as f32 + 0.5, y as f32 + 0.5, ow as f32, oh as f32, radius);
                 let o = ((y * ow + x) * 4) as usize;
-                out[o] = (b / n * a as u32 / 255) as u8;
-                out[o + 1] = (g / n * a as u32 / 255) as u8;
-                out[o + 2] = (r / n * a as u32 / 255) as u8;
-                out[o + 3] = a;
+                out[o] = (b / n) as u8;
+                out[o + 1] = (g / n) as u8;
+                out[o + 2] = (r / n) as u8;
+                out[o + 3] = 255;
             }
         }
+        apply_round_corners(&mut out, ow, oh, radius);
         SelectObject(dc, old);
         let _ = DeleteObject(HGDIOBJ(dib.0));
         let _ = DeleteDC(dc);
@@ -170,6 +192,28 @@ pub fn capture(hwnd: isize, shrink: u32) -> Option<Shot> {
             return None;
         }
         Some(Shot { rect: (fx, fy, fw, fh), bmp: Bitmap { w: ow as u32, h: oh as u32, bgra: out } })
+    }
+}
+
+fn apply_round_corners(out: &mut [u8], ow: i32, oh: i32, radius: f32) {
+    let band = (radius.ceil() as i32 + 1).min(ow).min(oh);
+    let y_ranges = [(0, band), ((oh - band).max(band), oh)];
+    let x_ranges = [(0, band), ((ow - band).max(band), ow)];
+    for (y0, y1) in y_ranges {
+        for y in y0..y1 {
+            for (x0, x1) in x_ranges {
+                for x in x0..x1 {
+                    let a = corner_alpha(x as f32 + 0.5, y as f32 + 0.5, ow as f32, oh as f32, radius) as u32;
+                    if a < 255 {
+                        let o = ((y * ow + x) * 4) as usize;
+                        out[o] = (out[o] as u32 * a / 255) as u8;
+                        out[o + 1] = (out[o + 1] as u32 * a / 255) as u8;
+                        out[o + 2] = (out[o + 2] as u32 * a / 255) as u8;
+                        out[o + 3] = a as u8;
+                    }
+                }
+            }
+        }
     }
 }
 
@@ -181,4 +225,28 @@ fn corner_alpha(x: f32, y: f32, w: f32, h: f32, r: f32) -> u8 {
     }
     let d = (dx * dx + dy * dy).sqrt();
     ((r - d + 0.5).clamp(0.0, 1.0) * 255.0) as u8
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{adaptive_shrink, apply_round_corners};
+
+    #[test]
+    fn adaptive_shrink_scales_down_4k_and_preserves_fhd() {
+        assert_eq!(adaptive_shrink(1920, 1080), 1);
+        assert_eq!(adaptive_shrink(1600, 900), 1);
+        assert_eq!(adaptive_shrink(2560, 1440), 2);
+        assert_eq!(adaptive_shrink(3840, 2400), 2);
+        assert_eq!(adaptive_shrink(5120, 2880), 3);
+    }
+
+    #[test]
+    fn round_corners_hollows_extreme_corners_and_preserves_center() {
+        let (w, h) = (32, 32);
+        let mut buf = vec![255u8; (w * h * 4) as usize];
+        apply_round_corners(&mut buf, w, h, 8.0);
+        assert_eq!(buf[3], 0);
+        let center = ((16 * w + 16) * 4 + 3) as usize;
+        assert_eq!(buf[center], 255);
+    }
 }

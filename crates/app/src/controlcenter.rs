@@ -1675,6 +1675,7 @@ fn xy(lp: LPARAM) -> (f32, f32) {
 
 unsafe extern "system" fn panel_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
     match msg {
+        m if m == nacre_platform::touch::WM_TABLET_GESTURE_STATUS => LRESULT(nacre_platform::touch::TABLET_DISABLE_FLAGS),
         WM_MOUSEACTIVATE => LRESULT(MA_NOACTIVATE as isize),
         m if m == WM_CLOSE_CC => {
             close();
@@ -1738,6 +1739,9 @@ unsafe extern "system" fn panel_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARA
                 }
                 if c.panel.as_ref().is_some_and(|p| p.drag.is_some()) {
                     c.drag_move(x, y);
+                    return;
+                }
+                if nacre_platform::touch::is_touch_message() {
                     return;
                 }
                 let mut t = TRACKMOUSEEVENT { cbSize: std::mem::size_of::<TRACKMOUSEEVENT>() as u32, dwFlags: TME_LEAVE, hwndTrack: hwnd, dwHoverTime: 0 };
@@ -1822,7 +1826,10 @@ unsafe extern "system" fn gallery_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPA
             with(|c| {
                 let Some(g) = c.gallery.as_mut() else { return };
                 if !g.tracking {
-                    let mut t = TRACKMOUSEEVENT { cbSize: std::mem::size_of::<TRACKMOUSEEVENT>() as u32, dwFlags: TME_LEAVE, hwndTrack: hwnd, dwHoverTime: 0 };
+                    if nacre_platform::touch::is_touch_message() {
+                    return;
+                }
+                let mut t = TRACKMOUSEEVENT { cbSize: std::mem::size_of::<TRACKMOUSEEVENT>() as u32, dwFlags: TME_LEAVE, hwndTrack: hwnd, dwHoverTime: 0 };
                     g.tracking = TrackMouseEvent(&mut t).is_ok();
                 }
                 let i = g.conts.iter().position(|(r, _, _)| hit(*r, x, y));

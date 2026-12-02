@@ -2,12 +2,15 @@ use windows::Graphics::DirectX::{DirectXAlphaMode, DirectXPixelFormat};
 use windows::Foundation::Size;
 use windows::UI::Composition::{CompositionDrawingSurface, CompositionGraphicsDevice, Compositor};
 use windows::Win32::Foundation::{HMODULE, POINT};
-use windows::Win32::Graphics::Direct3D::{D3D_DRIVER_TYPE_HARDWARE, D3D_DRIVER_TYPE_WARP};
+use windows::Win32::Graphics::Direct3D::{D3D_DRIVER_TYPE, D3D_DRIVER_TYPE_HARDWARE, D3D_DRIVER_TYPE_UNKNOWN, D3D_DRIVER_TYPE_WARP};
 use windows::Win32::Graphics::Direct3D11::{
     D3D11CreateDevice, ID3D11Device, ID3D11DeviceContext, ID3D11Texture2D, D3D11_BOX, D3D11_CREATE_DEVICE_BGRA_SUPPORT,
     D3D11_SDK_VERSION,
 };
-use windows::Win32::Graphics::Dxgi::{IDXGIAdapter, IDXGIDevice};
+use windows::Win32::Graphics::Dxgi::{
+    CreateDXGIFactory2, IDXGIAdapter, IDXGIAdapter1, IDXGIDevice, IDXGIFactory6, DXGI_ADAPTER_FLAG_SOFTWARE,
+    DXGI_CREATE_FACTORY_FLAGS, DXGI_GPU_PREFERENCE_MINIMUM_POWER,
+};
 use windows::Win32::System::WinRT::Composition::{ICompositionDrawingSurfaceInterop, ICompositorInterop};
 use windows_core::{Interface, Result};
 
@@ -27,8 +30,11 @@ thread_local! {
 impl Gfx {
     pub fn shared(comp: &Compositor) -> Result<Gfx> {
         if let Some(g) = SHARED.with(|c| c.borrow().clone()) {
-            return Ok(g);
+            if !g.lost() && !REPLACED.load(std::sync::atomic::Ordering::Relaxed) {
+                return Ok(g);
+            }
         }
+        REPLACED.store(false, std::sync::atomic::Ordering::Relaxed);
         let g = Self::new(comp)?;
         let _ = g.graphics.RenderingDeviceReplaced(&windows::Foundation::TypedEventHandler::new(|_, _| {
             REPLACED.store(true, std::sync::atomic::Ordering::Relaxed);
@@ -47,7 +53,8 @@ impl Gfx {
     }
 
     pub fn new(comp: &Compositor) -> Result<Gfx> {
-        Self::with_hardware(comp, std::env::var_os("NACRE_GFX").is_some_and(|v| v == "hw"))
+        let force_warp = std::env::var_os("NACRE_GFX").is_some_and(|v| v.eq_ignore_ascii_case("warp"));
+        Self::with_hardware(comp, !force_warp)
     }
 
     pub fn new_hardware(comp: &Compositor) -> Result<Gfx> {
@@ -56,9 +63,13 @@ impl Gfx {
 
     fn with_hardware(comp: &Compositor, prefer_hw: bool) -> Result<Gfx> {
         let (device, ctx) = if prefer_hw {
-            create_device(D3D_DRIVER_TYPE_HARDWARE).or_else(|_| create_device(D3D_DRIVER_TYPE_WARP))?
+            create_min_power_hw_device()
+                .or_else(|_| create_device(None, D3D_DRIVER_TYPE_HARDWARE))
+                .or_else(|_| create_device(None, D3D_DRIVER_TYPE_WARP))?
         } else {
-            create_device(D3D_DRIVER_TYPE_WARP).or_else(|_| create_device(D3D_DRIVER_TYPE_HARDWARE))?
+            create_device(None, D3D_DRIVER_TYPE_WARP)
+                .or_else(|_| create_min_power_hw_device())
+                .or_else(|_| create_device(None, D3D_DRIVER_TYPE_HARDWARE))?
         };
         let interop: ICompositorInterop = comp.cast()?;
         let graphics = unsafe { interop.CreateGraphicsDevice(&device)? };
@@ -117,12 +128,32 @@ impl Gfx {
     }
 }
 
-fn create_device(kind: windows::Win32::Graphics::Direct3D::D3D_DRIVER_TYPE) -> Result<(ID3D11Device, ID3D11DeviceContext)> {
+fn create_min_power_hw_device() -> Result<(ID3D11Device, ID3D11DeviceContext)> {
+    unsafe {
+        let factory: IDXGIFactory6 = CreateDXGIFactory2(DXGI_CREATE_FACTORY_FLAGS(0))?;
+        for idx in 0..4 {
+            let Ok(adapter1) = factory.EnumAdapterByGpuPreference::<IDXGIAdapter1>(idx, DXGI_GPU_PREFERENCE_MINIMUM_POWER) else {
+                break;
+            };
+            let Ok(desc) = adapter1.GetDesc1() else { continue };
+            if (desc.Flags & DXGI_ADAPTER_FLAG_SOFTWARE.0 as u32) != 0 {
+                continue;
+            }
+            let adapter: IDXGIAdapter = adapter1.cast()?;
+            if let Ok(pair) = create_device(Some(&adapter), D3D_DRIVER_TYPE_UNKNOWN) {
+                return Ok(pair);
+            }
+        }
+    }
+    Err(windows_core::Error::empty())
+}
+
+fn create_device(adapter: Option<&IDXGIAdapter>, kind: D3D_DRIVER_TYPE) -> Result<(ID3D11Device, ID3D11DeviceContext)> {
     let mut device = None;
     let mut ctx = None;
     unsafe {
         D3D11CreateDevice(
-            None::<&IDXGIAdapter>,
+            adapter,
             kind,
             HMODULE::default(),
             D3D11_CREATE_DEVICE_BGRA_SUPPORT,

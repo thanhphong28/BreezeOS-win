@@ -496,6 +496,7 @@ unsafe extern "system" fn tp_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
             close();
             LRESULT(0)
         }
+        m if m == nacre_platform::touch::WM_TABLET_GESTURE_STATUS => LRESULT(nacre_platform::touch::TABLET_DISABLE_FLAGS),
         _ => DefWindowProcW(hwnd, msg, wp, lp),
     }
 }
