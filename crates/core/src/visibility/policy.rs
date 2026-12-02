@@ -23,6 +23,7 @@ pub struct Inputs {
     pub edge_armed: bool,
     pub starting: bool,
     pub fullscreen: bool,
+    pub above_fullscreen: bool,
     pub revealing: bool,
 }
 
@@ -30,7 +31,7 @@ pub fn should_hide(mode: Mode, i: &Inputs) -> bool {
     if i.revealing {
         return false;
     }
-    if i.fullscreen {
+    if i.fullscreen && !i.above_fullscreen {
         return !i.interacting;
     }
     if i.starting {
@@ -38,9 +39,13 @@ pub fn should_hide(mode: Mode, i: &Inputs) -> bool {
     }
     match mode {
         Mode::Always => false,
-        Mode::AutoHide => i.overlapped && !i.interacting && !i.edge_armed,
+        Mode::AutoHide => (i.overlapped || i.fullscreen) && !i.interacting && !i.edge_armed,
         Mode::OnDemand => !i.interacting && !i.edge_armed,
     }
+}
+
+pub fn should_show_edge_strip(fullscreen: bool, above_fullscreen: bool, shot_hide: bool, off: bool) -> bool {
+    !off && !shot_hide && (!fullscreen || above_fullscreen)
 }
 
 #[cfg(test)]
@@ -81,6 +86,27 @@ mod tests {
     fn fullscreen_hides_even_when_edge_is_armed() {
         assert!(should_hide(Mode::AutoHide, &Inputs { fullscreen: true, edge_armed: true, ..i() }));
         assert!(!should_hide(Mode::AutoHide, &Inputs { fullscreen: true, interacting: true, ..i() }));
+    }
+
+    #[test]
+    fn smart_mode_stays_hidden_in_fullscreen_even_when_above_fullscreen_is_enabled() {
+        // Regression test: YouTube fullscreen with Smart (AutoHide) + above_fullscreen=true
+        // must stay hidden until the user actively touches/arms the screen edge.
+        let fs_smart = Inputs {
+            overlapped: true,
+            fullscreen: true,
+            above_fullscreen: true,
+            ..i()
+        };
+        assert!(should_hide(Mode::AutoHide, &fs_smart));
+        assert!(should_hide(Mode::OnDemand, &fs_smart));
+        // Summoning at screen edge is permitted when above_fullscreen=true:
+        assert!(!should_hide(Mode::AutoHide, &Inputs { edge_armed: true, ..fs_smart }));
+        // Always/Fixed mode stays visible above fullscreen when above_fullscreen=true:
+        assert!(!should_hide(Mode::Always, &fs_smart));
+        // Edge strip visibility matches above_fullscreen policy:
+        assert!(!should_show_edge_strip(true, false, false, false));
+        assert!(should_show_edge_strip(true, true, false, false));
     }
 
     #[test]

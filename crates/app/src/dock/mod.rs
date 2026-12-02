@@ -775,14 +775,14 @@ impl Dock {
     }
 
     fn sync_strip(&self) {
-        if self.off {
-            if let Some(s) = &self.strip {
-                s.set_visible(false);
-            }
-            return;
-        }
         if let Some(s) = &self.strip {
-            s.set_visible(!self.overlap.fullscreen && !self.shot_hide);
+            let show = nacre_core::visibility::policy::should_show_edge_strip(
+                self.overlap.fullscreen,
+                crate::prefs::get().above_fullscreen,
+                self.shot_hide,
+                self.off,
+            );
+            s.set_visible(show);
         }
     }
 
@@ -798,23 +798,21 @@ impl Dock {
         let pid = std::process::id();
         let rect = self.card_screen_rect();
         let shot = overlap::screenshot_active(pid);
-        let mut mon_ov = overlap::evaluate_monitor(pid, rect, self.area);
-        if mon_ov.fullscreen && crate::prefs::get().above_fullscreen {
-            mon_ov = overlap::Overlap { overlapped: false, fullscreen: false };
-        }
-        let want_excl = self.opts.mode == Mode::AutoHide && (mon_ov.overlapped || mon_ov.fullscreen);
+        let above_fs = crate::prefs::get().above_fullscreen;
+        let mon_ov = overlap::evaluate_monitor(pid, rect, self.area);
+        let want_excl = self.opts.mode == Mode::AutoHide && (mon_ov.overlapped || (mon_ov.fullscreen && !above_fs));
         if want_excl != self.capture_excl {
             self.capture_excl = overlap::set_capture_excluded(self.hwnd, want_excl);
         }
         if shot && self.opts.mode == Mode::AutoHide {
             self.overlap = mon_ov;
-            self.shot_hide = mon_ov.overlapped || mon_ov.fullscreen;
+            self.shot_hide = mon_ov.overlapped || (mon_ov.fullscreen && !above_fs);
         } else {
             self.shot_hide = false;
             self.overlap = overlap::evaluate(tracker::external_foreground(), pid, rect, self.area);
-            if self.overlap.fullscreen && crate::prefs::get().above_fullscreen {
-                self.overlap = overlap::Overlap { overlapped: false, fullscreen: false };
-            }
+        }
+        if self.overlap.fullscreen && !above_fs {
+            self.edge_armed = false;
         }
     }
 
@@ -825,6 +823,7 @@ impl Dock {
             edge_armed: self.edge_armed,
             starting: self.starting,
             fullscreen: self.overlap.fullscreen,
+            above_fullscreen: crate::prefs::get().above_fullscreen,
             revealing: self.revealing,
         };
         let hide = self.off || self.shot_hide || should_hide(self.opts.mode, &inputs);

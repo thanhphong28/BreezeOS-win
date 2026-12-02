@@ -799,7 +799,8 @@ impl Notch {
 
     fn can_auto_mascot(&self) -> bool {
         let s = crate::prefs::get();
-        if self.off || !s.notch_enabled || !s.mascot_enabled || self.overlap.fullscreen || self.interacting() {
+        let fs_blocked = self.overlap.fullscreen && !(s.above_fullscreen && self.vis == Vis::Always);
+        if self.off || !s.notch_enabled || !s.mascot_enabled || fs_blocked || self.interacting() {
             return false;
         }
         if self.has_media && self.playing {
@@ -1700,7 +1701,8 @@ impl Notch {
     }
 
     fn sync_visualizer(&mut self) {
-        let want = self.has_media && self.playing && self.shown && !self.overlap.fullscreen && !self.off;
+        let fs_hide = self.overlap.fullscreen && !crate::prefs::get().above_fullscreen;
+        let want = self.has_media && self.playing && self.shown && !fs_hide && !self.off;
         if want && self.loopback.is_none() {
             let hw = self.hwnd.0 as isize;
             self.loopback = Some(loopback::start(move || post(hw, WM_BANDS)));
@@ -1751,12 +1753,14 @@ impl Notch {
     }
 
     fn glow_on(&self) -> bool {
-        crate::prefs::get().notch_glow && self.has_media && self.playing && self.shown && !self.off && !self.overlap.fullscreen && crate::prefs::get().anim && !crate::prefs::get().reduce_motion
+        let p = crate::prefs::get();
+        let fs_hide = self.overlap.fullscreen && !p.above_fullscreen;
+        p.notch_glow && self.has_media && self.playing && self.shown && !self.off && !fs_hide && p.anim && !p.reduce_motion
     }
 
     fn paint_glow(&mut self) {
         let s = crate::prefs::get();
-        let active_vis = self.shown && !self.off && !self.overlap.fullscreen;
+        let active_vis = self.shown && !self.off && !(self.overlap.fullscreen && !s.above_fullscreen);
         let charging_aura = self.look.view == View::Compact(state::Activity::Charging) && active_vis && s.anim && !s.reduce_motion;
         let edge = s.capsule_decor == glance::Decor::Edge
             && matches!(self.look.view, View::Compact(state::Activity::Glance | state::Activity::GlancePair))
@@ -2777,23 +2781,20 @@ impl Notch {
         let pid = std::process::id();
         let rect = self.pill_screen_rect();
         let shot = overlap::screenshot_active(pid);
-        let mut mon_ov = overlap::evaluate_monitor(pid, rect, self.area);
-        if mon_ov.fullscreen && crate::prefs::get().above_fullscreen {
-            mon_ov = overlap::Overlap { overlapped: false, fullscreen: false };
-        }
-        let want_excl = self.vis == Vis::AutoHide && (mon_ov.overlapped || mon_ov.fullscreen);
+        let above_fs = crate::prefs::get().above_fullscreen;
+        let mon_ov = overlap::evaluate_monitor(pid, rect, self.area);
+        let want_excl = self.vis == Vis::AutoHide && (mon_ov.overlapped || (mon_ov.fullscreen && !above_fs));
         if want_excl != self.capture_excl {
             self.capture_excl = overlap::set_capture_excluded(self.hwnd, want_excl);
         }
         let (ov, sh) = if shot && self.vis == Vis::AutoHide {
-            (mon_ov, mon_ov.overlapped || mon_ov.fullscreen)
+            (mon_ov, mon_ov.overlapped || (mon_ov.fullscreen && !above_fs))
         } else {
-            let mut ov = overlap::evaluate(tracker::external_foreground(), pid, rect, self.area);
-            if ov.fullscreen && crate::prefs::get().above_fullscreen {
-                ov = overlap::Overlap { overlapped: false, fullscreen: false };
-            }
-            (ov, false)
+            (overlap::evaluate(tracker::external_foreground(), pid, rect, self.area), false)
         };
+        if ov.fullscreen && !above_fs {
+            self.edge_armed = false;
+        }
         let changed = ov != self.overlap || sh != self.shot_hide;
         self.overlap = ov;
         self.shot_hide = sh;
@@ -2801,17 +2802,25 @@ impl Notch {
     }
 
     fn update_visibility(&mut self) {
+        let above_fs = crate::prefs::get().above_fullscreen;
+        let allow_auto_reveal = !self.overlap.fullscreen || (above_fs && self.vis == Vis::Always);
         let inputs = Inputs {
             overlapped: self.overlap.overlapped,
             interacting: self.interacting(),
             edge_armed: self.edge_armed,
             starting: self.starting,
             fullscreen: self.overlap.fullscreen,
-            revealing: !self.overlap.fullscreen && (self.pills.current(self.now_ms()).is_some() || self.mascot_on || self.charging_fresh),
+            above_fullscreen: above_fs,
+            revealing: allow_auto_reveal && (self.pills.current(self.now_ms()).is_some() || self.mascot_on || self.charging_fresh),
         };
         let hide = self.off || self.shot_hide || should_hide(self.vis, &inputs);
         if let Some(s) = &self.strip {
-            s.set_visible(!self.overlap.fullscreen && !self.shot_hide && !self.off);
+            s.set_visible(nacre_core::visibility::policy::should_show_edge_strip(
+                self.overlap.fullscreen,
+                above_fs,
+                self.shot_hide,
+                self.off,
+            ));
         }
         if hide && self.shown {
             self.shown = false;
