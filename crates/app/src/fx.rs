@@ -177,7 +177,8 @@ fn with_fx<R>(f: impl FnOnce(&mut Fx) -> R) -> Option<R> {
 }
 
 fn enabled() -> bool {
-    prefs::get().anim
+    let settings = prefs::get();
+    settings.anim && !settings.reduce_motion
 }
 
 fn genie_on() -> bool {
@@ -553,11 +554,11 @@ impl Fx {
                 Kind::Close => {
                     sprite.SetOffset(at_win)?;
                     sprite.SetScale(one)?;
-                    self.vec3(&obj, "Scale", one, &[(1.0, Vector3 { X: 0.06, Y: 0.06, Z: 1.0 }, (0.33, 0.55), (0.45, 1.0))], ms)?;
-                    self.scalar(&obj, "Opacity", &[(0.0, 1.0), (0.55, 0.92), (1.0, 0.0)], ms)?;
+                    self.vec3(&obj, "Scale", one, &[(1.0, Vector3 { X: 0.94, Y: 0.94, Z: 1.0 }, (0.4, 0.0), (1.0, 1.0))], ms)?;
+                    self.scalar(&obj, "Opacity", &[(0.0, 1.0), (1.0, 0.0)], ms)?;
                 }
                 Kind::Open => {
-                    let from = Vector3 { X: 0.86, Y: 0.86, Z: 1.0 };
+                    let from = Vector3 { X: 0.94, Y: 0.94, Z: 1.0 };
                     sprite.SetOffset(at_win)?;
                     sprite.SetScale(from)?;
                     sprite.SetOpacity(0.0)?;
@@ -592,7 +593,7 @@ impl Fx {
         let n = ((w.h / 10.0) as usize).clamp(40, 72);
         let sh = w.h / n as f32;
         let ms = if reverse { Kind::Restore.ms() } else { Kind::Minimize.ms() };
-        let samples = ((ms / 18) as usize).clamp(18, 28);
+        let samples = ((ms / 8) as usize).clamp(32, 64);
         let root = self.comp.CreateContainerVisual()?;
         self.surface.root.Children()?.InsertAtTop(&root)?;
         let linear: CompositionEasingFunction = self.comp.CreateLinearEasingFunction()?.cast()?;

@@ -342,7 +342,7 @@ fn animate_open(
     }
 
     let bg_ms = apps_ms(270);
-    let zoom_ms = apps_ms(380);
+    let zoom_ms = apps_ms(300);
     let grid_fade_ms = apps_ms(220);
     let chrome_ms = apps_ms(310);
     let warmup = TimeSpan { Duration: 10 * 10_000 }; // 10ms VSync align so Frame 0 DWM shader attach never drops frames
@@ -372,7 +372,7 @@ fn animate_open(
         grid_zoom.cast::<CompositionObject>()?.StartAnimation(&HSTRING::from("Opacity"), &go_anim)?;
 
         let gs = comp.CreateVector3KeyFrameAnimation()?;
-        gs.InsertKeyFrame(0.0, Vector3 { X: 1.16, Y: 1.16, Z: 1.0 })?;
+        gs.InsertKeyFrame(0.0, Vector3 { X: 1.06, Y: 1.06, Z: 1.0 })?;
         gs.InsertKeyFrameWithEasingFunction(1.0, Vector3 { X: 1.0, Y: 1.0, Z: 1.0 }, &macos_zoom)?;
         gs.SetDuration(TimeSpan { Duration: zoom_ms as i64 * 10_000 })?;
         gs.SetDelayTime(warmup)?;
@@ -450,8 +450,8 @@ pub fn close() {
                 s.comp.CreateCubicBezierEasingFunction(Vector2 { X: 0.32, Y: 0.0 }, Vector2 { X: 0.15, Y: 1.0 })?.cast()?;
 
             let gs = s.comp.CreateVector3KeyFrameAnimation()?;
-            gs.InsertKeyFrame(0.0, Vector3 { X: 1.0, Y: 1.0, Z: 1.0 })?;
-            gs.InsertKeyFrameWithEasingFunction(1.0, Vector3 { X: 1.13, Y: 1.13, Z: 1.0 }, &ease_out)?;
+            // An implicit starting value preserves the current presentation when interrupted.
+            gs.InsertKeyFrameWithEasingFunction(1.0, Vector3 { X: 1.06, Y: 1.06, Z: 1.0 }, &ease_out)?;
             gs.SetDuration(TimeSpan { Duration: close_ms as i64 * 10_000 })?;
             s.grid_zoom.cast::<CompositionObject>()?.StartAnimation(&HSTRING::from("Scale"), &gs)?;
 

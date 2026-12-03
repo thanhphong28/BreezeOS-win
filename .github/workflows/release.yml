@@ -96,6 +96,12 @@ jobs:
           | ``BreezeOS-$ver-win-x64.zip`` | ``$shaZip`` |
           "@ -replace '(?m)^          ', ''
 
+          $versionNotes = "docs/releases/$tag.md"
+          if (Test-Path $versionNotes) {
+            $notes = (Get-Content $versionNotes -Raw -Encoding UTF8) + "`n`n## SHA-256`n`n" +
+              "- BreezeOS-Setup-${ver}.exe: $shaSetup`n" +
+              "- BreezeOS-${ver}-win-x64.zip: $shaZip`n"
+          }
           $notes | Set-Content -Path release-notes.md -Encoding UTF8
           $setup = "dist\BreezeOS-Setup-$ver.exe"
           $zip   = "dist\BreezeOS-$ver-win-x64.zip"

@@ -327,9 +327,9 @@ impl Cc {
             return;
         }
         let Some(p) = self.panel.as_ref() else { return };
-        let _ = motion::pop_in(&self.comp, p.popup.root(), Vector3 { X: pad() + p.w - 24.0 * p.dpi, Y: pad(), Z: 0.0 }, 0.45, 1.025, 0, motion::CC_OPEN_MS);
+        let _ = motion::pop_in(&self.comp, p.popup.root(), Vector3 { X: pad() + p.w - 24.0 * p.dpi, Y: pad(), Z: 0.0 }, 0.88, 1.0, 0, motion::CC_OPEN_MS);
         for (v, center, delay) in items {
-            let _ = motion::pop_in(&self.comp, &v, center, 0.7, 1.04, delay, 360);
+            let _ = motion::pop_in(&self.comp, &v, center, 0.96, 1.0, delay, 240);
         }
     }
 
@@ -351,7 +351,7 @@ impl Cc {
             }
         }
         let Some(p) = self.panel.as_ref() else { return };
-        if motion::pop_out(&self.comp, p.popup.root(), Vector3 { X: pad() + p.w - 24.0 * p.dpi, Y: pad(), Z: 0.0 }, 0.55, motion::CC_CLOSE_MS).is_ok() {
+        if motion::pop_out(&self.comp, p.popup.root(), Vector3 { X: pad() + p.w - 24.0 * p.dpi, Y: pad(), Z: 0.0 }, 0.96, motion::CC_CLOSE_MS).is_ok() {
             self.closing = true;
             unsafe {
                 SetTimer(Some(self.ctl), T_CLOSE, motion::CC_CLOSE_MS + 20, None);

@@ -1434,6 +1434,7 @@ impl Bar {
     }
 
     fn click(&mut self, id: u32) {
+        if id != CLOCK { crate::notification_center::close(); }
         if Self::has_menu(id) {
             if self.open == Some(id) {
                 self.close_menu();
@@ -1479,7 +1480,7 @@ impl Bar {
             CLOCK => {
                 crate::controlcenter::close();
                 crate::traymenu::close();
-                nacre_platform::notifs::open_notification_center_on(self.area, self.h);
+                crate::notification_center::toggle(&self.comp, self.area, self.h, self.dpi);
             }
             _ => {}
         }

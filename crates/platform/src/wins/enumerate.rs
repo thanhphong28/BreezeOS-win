@@ -129,7 +129,10 @@ unsafe extern "system" fn each(hwnd: HWND, lparam: LPARAM) -> BOOL {
         return BOOL(1);
     }
     let mut path = path;
-    if file == "applicationframehost.exe" {
+    let companion = std::env::current_exe().ok().and_then(|exe| super::identity::companion_path(&path, &exe.to_string_lossy(), &class));
+    if let Some(companion) = companion {
+        path = companion.to_string();
+    } else if file == "applicationframehost.exe" {
         if class != "ApplicationFrameWindow" {
             return BOOL(1);
         }

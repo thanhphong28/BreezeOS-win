@@ -28,7 +28,7 @@ const WM_TRAY_CLOSE: u32 = WM_APP + 211;
 const WM_MOUSELEAVE_TM: u32 = 0x02A3;
 const T_DRAIN: usize = 1;
 
-const COLS: usize = 5;
+const COLS: usize = 1;
 const CELL_DP: f32 = 46.0;
 const ICON_DP: f32 = 24.0;
 const PAD_DP: f32 = 12.0;
@@ -45,6 +45,8 @@ struct TrayPop {
     items: Vec<TrayItem>,
     hits: Vec<(Rect, usize)>,
     hover: Option<usize>,
+    first: usize,
+    visible_rows: usize,
     tracking: bool,
     worker: Worker,
     requested: HashSet<String>,
@@ -106,10 +108,10 @@ fn open(comp: &Compositor, area: Area, anchor_cx: i32, anchor_y: i32, dpi: f32) 
     close();
     let items = tray::list();
     let rows = if items.is_empty() { 1 } else { items.len().div_ceil(COLS) };
-    let cols = if items.is_empty() { 4 } else { COLS.min(items.len().max(3)) };
-
-    let w_f = PAD_DP * 2.0 * dpi + cols as f32 * CELL_DP * dpi;
-    let body_h = if items.is_empty() { 44.0 * dpi } else { rows as f32 * CELL_DP * dpi };
+    let available = (area.bottom() - anchor_y) as f32 - (HEAD_DP + PAD_DP * 2.0 + 14.0) * dpi;
+    let visible_rows = ((available / (CELL_DP * dpi)) as usize).clamp(1, 10);
+    let w_f = (320.0 * dpi).min((area.w - 16).max(160) as f32);
+    let body_h = if items.is_empty() { 44.0 * dpi } else { rows.min(visible_rows) as f32 * CELL_DP * dpi };
     let h_f = (HEAD_DP + PAD_DP) * dpi + body_h + 6.0 * dpi;
     let (ww, wh) = (w_f.round() as i32, h_f.round() as i32);
 
@@ -156,6 +158,8 @@ fn open(comp: &Compositor, area: Area, anchor_cx: i32, anchor_y: i32, dpi: f32) 
         items,
         hits: Vec::new(),
         hover: None,
+        first: 0,
+        visible_rows,
         tracking: false,
         worker,
         requested: HashSet::new(),
@@ -287,11 +291,7 @@ impl TrayPop {
         let l = prefs::look(prefs::Role::Themed);
         let fg = l.fg;
 
-        let title = self
-            .hover
-            .and_then(|i| self.items.get(i))
-            .map(|it| it.name.clone())
-            .unwrap_or_else(|| prefs::tr("Background apps").to_string());
+        let title = prefs::tr("Background apps").to_string();
         let hcy = (PAD_DP + HEAD_DP * 0.42) * d;
         self.text(&root, &title, PAD_DP * d, hcy, (12.0 * d).round() as i32, 600, fg, 0.92, w - 50.0 * d);
 
@@ -323,21 +323,23 @@ impl TrayPop {
 
         let cell = CELL_DP * d;
         let ic = ICON_DP * d;
-        for i in 0..self.items.len() {
-            let col = i % COLS;
-            let row = i / COLS;
-            let r: Rect = (PAD_DP * d + col as f32 * cell, top_y + row as f32 * cell, cell, cell);
+        for i in self.first..(self.first + self.visible_rows).min(self.items.len()) {
+            let row = i - self.first;
+            let r: Rect = (PAD_DP * d, top_y + row as f32 * cell, w - PAD_DP * 2.0 * d, cell);
             if self.hover == Some(i) {
                 self.rect(&root, (r.0 + 2.0 * d, r.1 + 2.0 * d, r.2 - 4.0 * d, r.3 - 4.0 * d), 12.0 * d, Color { A: 36, R: fg[0], G: fg[1], B: fg[2] });
             }
             let exe = self.items[i].exe.clone();
-            let ix = r.0 + (cell - ic) / 2.0;
+            let ix = r.0 + 8.0 * d;
             let iy = r.1 + (cell - ic) / 2.0;
             if let Some(sf) = self.icon_for(&exe) {
                 self.sprite(&root, &sf, ix, iy, ic, ic, 1.0);
             } else {
                 self.rect(&root, (ix, iy, ic, ic), 6.0 * d, Color { A: 34, R: fg[0], G: fg[1], B: fg[2] });
             }
+            let name = self.items[i].name.clone();
+            self.text(&root, &name, ix + ic + 12.0 * d, r.1 + 16.0 * d, (12.0 * d) as i32, 600, fg, 0.95, r.2 - ic - 32.0 * d);
+            self.text(&root, &format!("PID {}", self.items[i].pid), ix + ic + 12.0 * d, r.1 + 32.0 * d, (10.0 * d) as i32, 400, fg, 0.55, r.2 - ic - 32.0 * d);
             self.hits.push((r, i));
         }
     }
@@ -381,6 +383,15 @@ unsafe extern "system" fn tp_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
                     s.hover = h;
                     s.render();
                 }
+            });
+            LRESULT(0)
+        }
+        WM_MOUSEWHEEL => {
+            let delta = (wp.0 >> 16) as i16;
+            with_tp(|s| {
+                s.first = if delta > 0 { s.first.saturating_sub(3) } else { (s.first + 3).min(s.items.len().saturating_sub(s.visible_rows)) };
+                s.hover = None;
+                s.render();
             });
             LRESULT(0)
         }
@@ -469,7 +480,9 @@ unsafe extern "system" fn tp_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
                 }
                 Some(Act::Quit(it)) => {
                     close();
-                    tray::quit_app(&it);
+                    if !tray::quit_app(&it) {
+                        MessageBoxW(None, &windows::core::HSTRING::from(prefs::tr("This app must be closed from its own menu.")), w!("BreezeOS"), MB_OK | MB_ICONINFORMATION);
+                    }
                 }
                 None => {}
             }

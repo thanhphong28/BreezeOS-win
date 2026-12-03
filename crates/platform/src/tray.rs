@@ -8,8 +8,8 @@ use windows::Win32::System::Registry::{
     RegCloseKey, RegEnumKeyExW, RegGetValueW, RegOpenKeyExW, HKEY, HKEY_CURRENT_USER, KEY_READ, RRF_RT_REG_SZ,
 };
 use windows::Win32::System::Threading::{
-    OpenProcess, QueryFullProcessImageNameW, TerminateProcess, PROCESS_NAME_WIN32,
-    PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_TERMINATE,
+    OpenProcess, QueryFullProcessImageNameW, PROCESS_NAME_WIN32,
+    PROCESS_QUERY_LIMITED_INFORMATION,
 };
 use windows::Win32::UI::Shell::ShellExecuteW;
 use windows::Win32::UI::WindowsAndMessaging::{
@@ -254,8 +254,12 @@ pub fn open_folder(item: &TrayItem) {
     });
 }
 
-pub fn quit_app(item: &TrayItem) {
+pub fn quit_app(item: &TrayItem) -> bool {
     let pid = item.pid;
+    // The popup is a snapshot. Never send a close request to a reused PID.
+    if !crate::wins::enumerate::exe_path_of_pid(pid).is_some_and(|exe| exe.eq_ignore_ascii_case(&item.exe)) {
+        return false;
+    }
     let mut closed_any = false;
     unsafe {
         let mut ctx = (pid, Vec::<isize>::new());
@@ -274,18 +278,19 @@ pub fn quit_app(item: &TrayItem) {
                 closed_any = true;
             }
         }
-        if !closed_any {
-            if let Ok(proc_h) = OpenProcess(PROCESS_TERMINATE, false, pid) {
-                let _ = TerminateProcess(proc_h, 0);
-                let _ = CloseHandle(proc_h);
-            }
-        }
     }
+    closed_any
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn stale_tray_identity_cannot_close_a_reused_process() {
+        let item = TrayItem { name: "stale".into(), exe: r"C:\nonexistent\stale.exe".into(), pid: std::process::id() };
+        assert!(!quit_app(&item));
+    }
 
     #[test]
     fn friendly_name_prefers_tooltip_first_line_then_exe_stem() {

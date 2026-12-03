@@ -27,6 +27,14 @@ pub struct NoticeItem {
     pub icon: Option<Bitmap>,
 }
 
+static RECENT: std::sync::Mutex<VecDeque<NoticeItem>> = std::sync::Mutex::new(VecDeque::new());
+
+pub fn recent() -> Vec<NoticeItem> {
+    RECENT.lock().unwrap_or_else(|e| e.into_inner()).iter().rev().cloned().collect()
+}
+
+pub fn clear_recent() { RECENT.lock().unwrap_or_else(|e| e.into_inner()).clear(); }
+
 struct StopEvent(isize);
 
 impl Drop for StopEvent {
@@ -343,17 +351,20 @@ pub fn spawn(notify: impl Fn() + Send + 'static) -> Watcher {
                     loaded
                 };
 
-                if tx
-                    .send(NoticeItem {
+                let notice = NoticeItem {
                         id,
                         app,
-                        aumid: cache_key,
+                        aumid,
                         title,
                         body,
                         icon,
-                    })
-                    .is_err()
+                    };
                 {
+                    let mut recent = RECENT.lock().unwrap_or_else(|e| e.into_inner());
+                    recent.push_back(notice.clone());
+                    while recent.len() > 50 { recent.pop_front(); }
+                }
+                if tx.send(notice).is_err() {
                     break;
                 }
                 emitted = true;

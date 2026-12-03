@@ -1,6 +1,8 @@
 # build
 /target/
 /dist/
+/.tools/
+/.reference/
 
 # konfigurasi lokal mesin (jalur toolchain pribadi): lihat README "Build"
 /.cargo/

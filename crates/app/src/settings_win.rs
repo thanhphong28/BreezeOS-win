@@ -21,9 +21,9 @@ use windows_numerics::{Vector2, Vector3};
 
 const WM_CLOSE_SELF: u32 = WM_APP + 50;
 const T_MOMENTUM: usize = 91;
-const W: f32 = 780.0;
-const H: f32 = 560.0;
-const SIDEBAR_W: f32 = 214.0;
+const W: f32 = 860.0;
+const H: f32 = 640.0;
+const SIDEBAR_W: f32 = 248.0;
 const CONTENT_X: f32 = SIDEBAR_W + 24.0;
 const CONTENT_W: f32 = W - SIDEBAR_W - 48.0;
 const VIEW_TOP: f32 = 56.0;
@@ -127,6 +127,13 @@ enum Action {
     LyricsDir,
     WinColors,
     WinPower,
+    PowerScheme(nacre_platform::power::PowerScheme),
+    ScreenSaver,
+    ScreenSaverEnabled(bool),
+    ScreenSaverTimeout(u32),
+    SignIn,
+    Notes,
+    ActivityMonitor,
     Donate,
     UpdateCheck,
     UpdateAct,
@@ -170,6 +177,7 @@ enum Action {
     Autostart,
     Anim,
     Refraction,
+    GlassStyle(bool),
     DockOn,
     MenuBarOn,
     MenuBarTray,
@@ -365,7 +373,7 @@ fn create(comp: &Compositor, init_tab: u8) -> windows_core::Result<()> {
     let glass = side_glass(prefs::glass((10.0, 10.0), SIDE_RADIUS, Role::Themed));
     let mut popup = Popup::new(comp, w!("BreezeOSSettings"), Some(proc), WINDOW_EX_STYLE(0), glass)?;
     let mon = nacre_platform::monitors::under_cursor();
-    let dpi = mon.scale();
+    let dpi = mon.scale().min((mon.work.w - 24).max(320) as f32 / W).min((mon.work.h - 24).max(240) as f32 / H);
     let gfx = Gfx::shared(comp)?;
     let tier = {
         let c = sys::conditions();
@@ -1266,6 +1274,12 @@ impl Win {
                     RowDef::Slider(prefs::tr("Transparency"), s.transparency, 1),
                     RowDef::Toggle(prefs::tr("Real Liquid Glass"), s.refraction, Action::Refraction),
                 ];
+                if s.refraction {
+                    glass_rows.insert(0, RowDef::Seg(prefs::tr("Liquid Glass style"), vec![
+                        (prefs::tr("Clear"), Action::GlassStyle(false)),
+                        (prefs::tr("Frosted"), Action::GlassStyle(true)),
+                    ], usize::from(s.dock_material == Material::Blur)));
+                }
                 {
                     let c = sys::conditions();
                     if !c.transparency {
@@ -1431,6 +1445,32 @@ impl Win {
                 }
                 groups
             }
+            11 => vec![(Some(prefs::tr("Power plan")), {
+                use nacre_platform::power::{self, PowerScheme};
+                let active = power::active_scheme().ok().flatten();
+                let mut rows: Vec<RowDef> = PowerScheme::ALL.into_iter().map(|plan|
+                    RowDef::Pick(prefs::tr(plan.title()), prefs::tr(if active == Some(plan) { "Active" } else { "Apply" }).to_string(), Action::PowerScheme(plan))
+                ).collect();
+                rows.push(RowDef::Pick(prefs::tr("Sleep, battery and power mode"), prefs::tr("Open").to_string(), Action::WinPower));
+                rows
+            })],
+            12 => vec![(Some(prefs::tr("Screen Saver")), {
+                let mut rows = vec![];
+                if let Ok(current) = nacre_platform::power::screen_saver() {
+                    rows.push(RowDef::Toggle(prefs::tr("Enable screen saver"), current.enabled, Action::ScreenSaverEnabled(!current.enabled)));
+                    let next = [60, 300, 600, 900, 1800, 3600].into_iter().find(|n| *n > current.timeout_seconds).unwrap_or(60);
+                    rows.push(RowDef::Pick(prefs::tr("Start after"), format!("{} {}", current.timeout_seconds / 60, prefs::tr("minutes")), Action::ScreenSaverTimeout(next)));
+                }
+                rows.push(RowDef::Pick(prefs::tr("Screen saver, timeout and lock on resume"), prefs::tr("Configure").to_string(), Action::ScreenSaver));
+                rows
+            })],
+            13 => vec![(Some(prefs::tr("Windows Hello & Password")), vec![
+                RowDef::Pick(prefs::tr("Fingerprint, face, PIN and password"), prefs::tr("Configure").to_string(), Action::SignIn),
+            ])],
+            14 => vec![(Some(prefs::tr("Applications")), vec![
+                RowDef::Pick(prefs::tr("Notes"), prefs::tr("Open").to_string(), Action::Notes),
+                RowDef::Pick(prefs::tr("Activity Monitor"), prefs::tr("Open").to_string(), Action::ActivityMonitor),
+            ])],
             _ => vec![(
                 None,
                 vec![
@@ -1485,7 +1525,7 @@ impl Win {
         self.text(c, &user, px0 + av + 10.0 * d, py0 + 2.0 * d, 13.5, 600, look.fg, 0.95, 0);
         self.text(c, prefs::tr("Windows Account"), px0 + av + 10.0 * d, py0 + 20.0 * d, 11.0, 400, look.fg, 0.6, 0);
 
-        let pages: [(&'static str, &'static str, [u8; 3], u8); 11] = [
+        let pages: [(&'static str, &'static str, [u8; 3], u8); 15] = [
             (prefs::tr("General"), "\u{E713}", [142, 142, 147], 0),
             (prefs::tr("Breeze Dock"), "\u{E7C4}", [10, 132, 255], 1),
             (prefs::tr("Breeze Start"), "\u{E8A9}", [94, 92, 230], 9),
@@ -1497,6 +1537,10 @@ impl Win {
             (prefs::tr("Screen Corners"), "\u{E73F}", [175, 82, 222], 6),
             (prefs::tr("BreezeSearch"), "\u{E721}", [255, 149, 10], 7),
             (prefs::tr("Widgets"), "\u{E737}", [0, 122, 255], 8),
+            (prefs::tr("Energy"), "\u{E945}", [48, 176, 99], 11),
+            (prefs::tr("Screen Saver"), "\u{E7F4}", [90, 100, 230], 12),
+            (prefs::tr("Windows Hello & Password"), "\u{E72E}", [130, 130, 140], 13),
+            (prefs::tr("Applications"), "\u{E8A9}", [255, 149, 10], 14),
         ];
         let mut sy = 140.0 * d;
         self.side.clear();
@@ -2127,7 +2171,35 @@ unsafe extern "system" fn proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> 
                     nacre_platform::launch::open(&dir.to_string_lossy());
                 }
                 Some(Action::WinColors) => nacre_platform::launch::open("ms-settings:personalization-colors"),
-                Some(Action::WinPower) => nacre_platform::launch::open("ms-settings:batterysaver"),
+                Some(Action::GlassStyle(frosted)) => prefs::update(|s| {
+                    s.refraction = true;
+                    s.dock_material = if frosted { Material::Blur } else { Material::Glass };
+                    s.notch_material = s.dock_material;
+                }),
+                Some(Action::WinPower) => nacre_platform::power::open_energy_settings(),
+                Some(Action::ScreenSaver) => nacre_platform::power::open_screen_saver_settings(),
+                Some(Action::ScreenSaverEnabled(enabled)) => {
+                    if let Err(err) = nacre_platform::power::set_screen_saver_enabled(enabled) {
+                        MessageBoxW(Some(hwnd), &windows::core::HSTRING::from(err.to_string()), w!("BreezeOS"), MB_OK | MB_ICONERROR);
+                    }
+                    with_win(|w| w.render());
+                }
+                Some(Action::ScreenSaverTimeout(seconds)) => {
+                    if let Err(err) = nacre_platform::power::set_screen_saver_timeout(seconds) {
+                        MessageBoxW(Some(hwnd), &windows::core::HSTRING::from(err.to_string()), w!("BreezeOS"), MB_OK | MB_ICONERROR);
+                    }
+                    with_win(|w| w.render());
+                }
+                Some(Action::SignIn) => nacre_platform::power::open_sign_in_options(),
+                Some(Action::Notes) => nacre_platform::launch::open("breeze:notes"),
+                Some(Action::ActivityMonitor) => nacre_platform::launch::open("breeze:activity"),
+                Some(Action::PowerScheme(plan)) => {
+                    if let Err(err) = nacre_platform::power::set_scheme(plan) {
+                        let message = format!("{}\n{err}", prefs::tr("Windows could not apply this power plan."));
+                        MessageBoxW(Some(hwnd), &windows::core::HSTRING::from(message), w!("BreezeOS"), MB_OK | MB_ICONERROR);
+                    }
+                    with_win(|w| w.render());
+                }
                 Some(Action::Search) => {
                     with_win(|w| {
                         w.search_focus = true;

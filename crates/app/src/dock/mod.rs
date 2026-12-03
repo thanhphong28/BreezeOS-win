@@ -153,6 +153,9 @@ const CMD_TRASH_OPEN: usize = 9;
 const CMD_TRASH_EMPTY: usize = 10;
 const CMD_STACK_FOLDER: usize = 11;
 const CMD_FORGET: usize = 12;
+const CMD_MINIMIZE: usize = 13;
+const CMD_FOLDER: usize = 14;
+const CMD_WINDOW: usize = 1000;
 const CMD_STACK: usize = 100;
 const RECENTS_KEEP: usize = 8;
 const RECENTS_SHOW: usize = 3;
@@ -1625,7 +1628,17 @@ impl Dock {
             items.push(menu::Item::action(CMD_TRASH_EMPTY, crate::prefs::tr("Empty Trash"), true));
         }
         if let Some(it) = &info.item {
+            items.push(menu::Item::heading(&it.name));
+            for (i, h) in it.hwnds.iter().take(12).enumerate() {
+                let title = focus::title(*h);
+                let title: String = title.chars().take(64).collect();
+                items.push(menu::Item::action(CMD_WINDOW + i, &title, true));
+            }
+            if it.running() { items.push(menu::Item::separator()); }
             items.push(menu::Item::action(CMD_OPEN, crate::prefs::tr("Open"), true));
+            if std::path::Path::new(&it.path).is_file() {
+                items.push(menu::Item::action(CMD_FOLDER, crate::prefs::tr("Open file location"), true));
+            }
             let can_pin = it.pinned || !it.path.contains('?');
             items.push(menu::Item::action(CMD_PIN, crate::prefs::tr(if it.pinned { "Remove from Breeze Dock" } else { "Keep in Breeze Dock" }), can_pin));
             if !it.pinned && !it.running() {
@@ -1637,6 +1650,7 @@ impl Dock {
             }
             if it.running() {
                 items.push(menu::Item::separator());
+                items.push(menu::Item::action(CMD_MINIMIZE, crate::prefs::tr("Minimize all windows"), true));
                 items.push(menu::Item::action(CMD_CLOSE, crate::prefs::tr("Close"), true));
             }
         }
@@ -1856,6 +1870,23 @@ impl Dock {
 
     fn run_command(&mut self, cmd: usize, info: MenuInfo) {
         match cmd {
+            c if c >= CMD_WINDOW => {
+                if let Some(h) = info.item.as_ref().and_then(|it| it.hwnds.get(c - CMD_WINDOW)) {
+                    focus::force_foreground(*h);
+                }
+            }
+            CMD_FOLDER => {
+                if let Some(parent) = info.item.as_ref().and_then(|it| std::path::Path::new(&it.path).parent()) {
+                    launch::open(&parent.to_string_lossy());
+                }
+            }
+            CMD_MINIMIZE => {
+                if let Some(it) = &info.item {
+                    for h in &it.hwnds {
+                        unsafe { let _ = ShowWindow(HWND(*h as *mut _), SW_MINIMIZE); }
+                    }
+                }
+            }
             CMD_STACK_FOLDER => {
                 if let Some(d) = nacre_platform::downloads::folder() {
                     launch::open(&d.to_string_lossy());

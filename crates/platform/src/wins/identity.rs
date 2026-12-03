@@ -10,6 +10,17 @@ use windows::Win32::UI::Shell::{IShellItem, SHCreateItemFromParsingName};
 
 static WEBAPP_CACHE: Mutex<Option<HashMap<String, Option<String>>>> = Mutex::new(None);
 
+/// Companion windows share the shell executable but must have separate Dock identities.
+/// Match the executable as well as the class so an unrelated app cannot become a built-in.
+pub fn companion_path(exe: &str, shell_exe: &str, class: &str) -> Option<&'static str> {
+    if !exe.eq_ignore_ascii_case(shell_exe) { return None; }
+    match class {
+        "BreezeNotes" => Some("breeze:notes"),
+        "BreezeActivityMonitor" => Some("breeze:activity"),
+        _ => None,
+    }
+}
+
 pub fn aumid_from_store(store: &IPropertyStore) -> Option<String> {
     unsafe {
         let mut pv = store.GetValue(&PKEY_AppUserModel_ID).ok()?;
@@ -120,6 +131,14 @@ pub fn browser_webapp_path(exe_file: &str, hwnd: isize) -> Option<String> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn companions_group_separately_and_require_the_shell_executable() {
+        let shell = r"C:\Apps\BreezeOS\breezeos.exe";
+        assert_eq!(super::companion_path(shell, shell, "BreezeNotes"), Some("breeze:notes"));
+        assert_eq!(super::companion_path(shell, shell, "BreezeActivityMonitor"), Some("breeze:activity"));
+        assert_eq!(super::companion_path(shell, shell, "BreezeOSSettings"), None);
+        assert_eq!(super::companion_path(r"C:\Other\breezeos.exe", shell, "BreezeNotes"), None);
+    }
     use super::*;
 
     #[test]

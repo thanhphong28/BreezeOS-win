@@ -31,6 +31,8 @@ mod tasks;
 mod themes;
 mod traymenu;
 mod updater;
+mod builtin_apps;
+mod notification_center;
 
 use nacre_core::visibility::policy::Mode;
 use nacre_platform::{log, shell::taskbar};
@@ -118,6 +120,7 @@ impl Drop for ExitGuard {
 }
 
 fn main() {
+    if builtin_apps::run_if_requested() { return; }
     let args = parse_args();
     unsafe {
         let _ = SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
