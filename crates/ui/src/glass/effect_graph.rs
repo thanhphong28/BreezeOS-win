@@ -144,25 +144,24 @@ fn liquid_bevel_graph(w: f32, h: f32) -> Result<IGraphicsEffect> {
 
     // Convex meniscus refraction (> 1.0) bends live interior backdrop outward into the curved bevel
     // while keeping every sampled ray strictly inside [0..w, 0..h] with RGB Cauchy prism dispersion.
-    let pull_x = 9.0f32.min(w * 0.18);
-    let pull_y = 8.0f32.min(h * 0.22);
+    let pull_x = 14.5f32.min(w * 0.18);
+    let pull_y = 12.5f32.min(h * 0.22);
     let sx = 1.0 + (2.0 * pull_x / w).clamp(0.035, 0.34);
     let sy = 1.0 + (2.0 * pull_y / h).clamp(0.035, 0.38);
-    // Keep dispersion in pixel units; a proportional floor made large panels rainbow-edged.
-    let disp_x = (2.0 / w).min(0.04);
-    let disp_y = (2.0 / h).min(0.04);
+    let disp_x = (5.5 / w).clamp(0.006, 0.055);
+    let disp_y = (5.5 / h).clamp(0.006, 0.065);
 
     let src_r: IGraphicsEffectSource = CompositionEffectSourceParameter::Create(&HSTRING::from("src_r"))?.cast()?;
     let src_g: IGraphicsEffectSource = CompositionEffectSourceParameter::Create(&HSTRING::from("src_g"))?.cast()?;
     let src_b: IGraphicsEffectSource = CompositionEffectSourceParameter::Create(&HSTRING::from("src_b"))?.cast()?;
 
-    let r_ray = color_channel(affine_2d(src_r, sx - disp_x, sy - disp_y, cx, cy, -0.5, -0.4)?.cast()?, 1.0, 0.0, 0.0, 1.0)?;
-    let g_ray = color_channel(affine_2d(src_g, sx, sy, cx, cy, 0.0, 0.0)?.cast()?, 0.0, 1.0, 0.0, 1.0)?;
-    let b_ray = color_channel(affine_2d(src_b, sx + disp_x, sy + disp_y, cx, cy, 0.5, 0.4)?.cast()?, 0.0, 0.0, 1.0, 1.0)?;
+    let r_ray = color_channel(affine_2d(src_r, sx - disp_x, sy - disp_y, cx, cy, -1.6, -1.2)?.cast()?, 1.04, 0.0, 0.0, 1.0)?;
+    let g_ray = color_channel(affine_2d(src_g, sx, sy, cx, cy, 0.0, 0.0)?.cast()?, 0.0, 1.03, 0.0, 1.0)?;
+    let b_ray = color_channel(affine_2d(src_b, sx + disp_x, sy + disp_y, cx, cy, 1.6, 1.2)?.cast()?, 0.0, 0.0, 1.08, 1.0)?;
 
     let rg = add_sources(r_ray.cast()?, g_ray.cast()?)?;
     let rgb = add_sources(rg.cast()?, b_ray.cast()?)?;
-    Ok(D2dEffect::make(CLSID_D2D1Saturation, vec![prop_f32(1.15)?], vec![rgb.cast()?]))
+    Ok(D2dEffect::make(CLSID_D2D1Saturation, vec![prop_f32(1.85)?], vec![rgb.cast()?]))
 }
 
 #[cfg(test)]

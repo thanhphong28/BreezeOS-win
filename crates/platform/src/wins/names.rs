@@ -55,11 +55,6 @@ fn shell_name(path: &str) -> String {
 }
 
 pub fn friendly(path: &str) -> String {
-    match path {
-        "breeze:notes" => return "Breeze Notes".into(),
-        "breeze:activity" => return "Activity Monitor".into(),
-        _ => {}
-    }
     if let Some((_, title)) = path.split_once('?') {
         return title.trim().to_string();
     }

@@ -7,9 +7,9 @@ pub const STAGE_SWAP_MS: u32 = 340;
 pub const STRIP_SLIDE_MS: u32 = 240;
 pub const CARD_HOVER_MS: u32 = 160;
 pub const SWITCHER_MOVE_MS: u32 = 90;
-pub const CC_OPEN_MS: u32 = 300;
+pub const CC_OPEN_MS: u32 = 420;
 pub const CC_CLOSE_MS: u32 = 170;
-pub const CC_STAGGER_MS: u32 = 12;
+pub const CC_STAGGER_MS: u32 = 22;
 pub const MISSION_MS: u32 = 260;
 
 pub fn stage_ms(base: u32) -> u32 {
@@ -38,9 +38,7 @@ pub fn pop_in(comp: &Compositor, v: &ContainerVisual, center: Vector3, from: f32
     };
     let s = comp.CreateVector3KeyFrameAnimation()?;
     s.InsertKeyFrame(0.0, Vector3 { X: from, Y: from, Z: 1.0 })?;
-    if over > 1.0 {
-        s.InsertKeyFrameWithEasingFunction(0.62, Vector3 { X: over, Y: over, Z: 1.0 }, &e)?;
-    }
+    s.InsertKeyFrameWithEasingFunction(0.62, Vector3 { X: over, Y: over, Z: 1.0 }, &e)?;
     s.InsertKeyFrameWithEasingFunction(1.0, Vector3 { X: 1.0, Y: 1.0, Z: 1.0 }, &e)?;
     bounce(&|| s.cast())?;
     let o = comp.CreateScalarKeyFrameAnimation()?;
@@ -57,10 +55,11 @@ pub fn pop_out(comp: &Compositor, v: &ContainerVisual, center: Vector3, to: f32,
     v.SetCenterPoint(center)?;
     let e = ease(comp)?;
     let s = comp.CreateVector3KeyFrameAnimation()?;
-    // Use the current presentation value when an opening animation is interrupted.
+    s.InsertKeyFrame(0.0, Vector3 { X: 1.0, Y: 1.0, Z: 1.0 })?;
     s.InsertKeyFrameWithEasingFunction(1.0, Vector3 { X: to, Y: to, Z: 1.0 }, &e)?;
     s.SetDuration(dur(ms))?;
     let o = comp.CreateScalarKeyFrameAnimation()?;
+    o.InsertKeyFrame(0.0, 1.0)?;
     o.InsertKeyFrameWithEasingFunction(1.0, 0.0, &e)?;
     o.SetDuration(dur(ms))?;
     let obj = v.cast::<CompositionObject>()?;

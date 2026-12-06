@@ -66,12 +66,7 @@ pub fn refresh(notify: impl Fn() + Send + 'static) {
 }
 
 pub fn snapshot() -> Vec<App> {
-    let mut apps = CACHE.lock().unwrap_or_else(|e| e.into_inner()).clone().unwrap_or_default();
-    apps.extend([
-        App { name: "Breeze Notes".into(), path: "breeze:notes".into() },
-        App { name: "Activity Monitor".into(), path: "breeze:activity".into() },
-    ]);
-    apps
+    CACHE.lock().unwrap_or_else(|e| e.into_inner()).clone().unwrap_or_default()
 }
 
 pub fn is_loaded() -> bool {

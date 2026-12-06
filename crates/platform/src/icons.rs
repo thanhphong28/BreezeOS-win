@@ -92,36 +92,7 @@ pub fn load(path: &str, px: i32) -> Option<Bitmap> {
             return Some(b);
         }
     }
-    if let Some(icon) = builtin_icon(path, px) { return Some(icon); }
     load_shell(path, px)
-}
-
-/// Original Breeze companion icons. No third-party icon pack is embedded.
-fn builtin_icon(path: &str, px: i32) -> Option<Bitmap> {
-    let notes = match path { "breeze:notes" => true, "breeze:activity" => false, _ => return None };
-    let size = px.clamp(16, 256) as u32;
-    let mut bgra = vec![0u8; (size * size * 4) as usize];
-    for y in 0..size {
-        for x in 0..size {
-            let (u, v) = ((x as f32 + 0.5) / size as f32, (y as f32 + 0.5) / size as f32);
-            let qx = (u - 0.5).abs() - 0.28;
-            let qy = (v - 0.5).abs() - 0.28;
-            let distance = (qx.max(0.0).powi(2) + qy.max(0.0).powi(2)).sqrt() + qx.max(qy).min(0.0) - 0.16;
-            let a = (0.5 - distance * size as f32).clamp(0.0, 1.0);
-            let rgb: [u8; 3] = if notes {
-                if v < 0.28 { [255, 204, 68] }
-                else if (0.22..0.78).contains(&u) && [0.43, 0.56, 0.69].iter().any(|line| (v - line).abs() < 0.012) { [158, 147, 121] }
-                else { [255, 250, 231] }
-            } else {
-                let wave = if u < 0.35 { 0.58 } else if u < 0.45 { 0.58 - (u - 0.35) * 3.0 } else if u < 0.54 { 0.28 + (u - 0.45) * 5.0 } else if u < 0.64 { 0.73 - (u - 0.54) * 1.5 } else { 0.58 };
-                if (0.18..0.82).contains(&u) && (v - wave).abs() < 0.025 { [91, 237, 177] }
-                else { [24, 44, 56] }
-            };
-            let i = ((y * size + x) * 4) as usize;
-            bgra[i..i + 4].copy_from_slice(&[(rgb[2] as f32 * a) as u8, (rgb[1] as f32 * a) as u8, (rgb[0] as f32 * a) as u8, (255.0 * a) as u8]);
-        }
-    }
-    Some(Bitmap { w: size, h: size, bgra })
 }
 
 pub fn thumbnail(path: &str, px: i32) -> Option<Bitmap> {

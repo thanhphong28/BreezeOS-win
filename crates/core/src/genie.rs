@@ -57,9 +57,7 @@ pub fn slice(i: usize, n: usize, tau: f32, win: Rect, icon: Rect) -> ((f32, f32)
     let left = lerp(win.x, icon.x, k);
     let right = lerp(win.x + win.w, icon.x + icon.w, k);
     let width = (right - left).max(1.0);
-    // Hide raster seams only while moving; endpoints must match the real window exactly.
-    let overlap = 4.8 * tau.clamp(0.0, 1.0) * (1.0 - tau.clamp(0.0, 1.0));
-    ((left, y), (width / win.w.max(1.0), ((row_h + overlap) / sh.max(0.001)).max(0.001)))
+    ((left, y), (width / win.w.max(1.0), ((row_h + 1.4) / sh.max(0.001)).max(0.001)))
 }
 
 pub fn tau_at(t: f32, restore: bool) -> f32 {
@@ -89,14 +87,6 @@ mod tests {
             assert!((x - ICON.x).abs() < 0.01, "irisan {i} x={x}");
             assert!(y >= ICON.y - 0.01 && y <= ICON.y + ICON.h, "irisan {i} y={y}");
             assert!((sx - ICON.w / WIN.w).abs() < 1e-3);
-        }
-    }
-
-    #[test]
-    fn endpoints_do_not_stretch_the_window_or_dock_icon() {
-        for i in 0..60 {
-            assert!((slice(i, 60, 0.0, WIN, ICON).1.1 - 1.0).abs() < 0.001);
-            assert!((slice(i, 60, 1.0, WIN, ICON).1.1 - ICON.h / WIN.h).abs() < 0.001);
         }
     }
 

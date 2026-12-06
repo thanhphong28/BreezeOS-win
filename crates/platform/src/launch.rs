@@ -24,15 +24,6 @@ fn off_thread(job: impl FnOnce() + Send + 'static) {
 }
 
 pub fn open(path: &str) {
-    let builtin = match path {
-        "breeze:notes" => Some("--notes"),
-        "breeze:activity" => Some("--activity-monitor"),
-        _ => None,
-    };
-    if let Some(arg) = builtin {
-        if let Ok(exe) = std::env::current_exe() { show(&exe.to_string_lossy(), arg); }
-        return;
-    }
     let path = path.split('?').next().unwrap_or(path).to_string();
     off_thread(move || unsafe {
         ShellExecuteW(None, w!("open"), &HSTRING::from(path.as_str()), None, None, SW_SHOWNORMAL);

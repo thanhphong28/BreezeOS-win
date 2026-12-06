@@ -28,8 +28,6 @@ pub mod media_fake;
 pub mod log;
 pub mod osd;
 pub mod pick;
-pub mod power;
-pub mod activity;
 pub mod privacy;
 pub mod process;
 pub mod quickops;
