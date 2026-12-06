@@ -10,6 +10,7 @@ static HOOK: Mutex<Option<HookThread>> = Mutex::new(None);
 static TARGET: AtomicIsize = AtomicIsize::new(0);
 static MSG: AtomicU32 = AtomicU32::new(0);
 static RECT: [std::sync::atomic::AtomicI32; 4] = [const { std::sync::atomic::AtomicI32::new(0) }; 4];
+static EXTRA_RECT: [std::sync::atomic::AtomicI32; 4] = [const { std::sync::atomic::AtomicI32::new(0) }; 4];
 
 unsafe extern "system" fn proc(code: i32, wp: WPARAM, lp: LPARAM) -> LRESULT {
     if code >= 0 {
@@ -22,8 +23,15 @@ unsafe extern "system" fn proc(code: i32, wp: WPARAM, lp: LPARAM) -> LRESULT {
                 RECT[2].load(Ordering::Relaxed),
                 RECT[3].load(Ordering::Relaxed),
             );
-            let inside = pt.x >= l && pt.x < r && pt.y >= t && pt.y < b;
-            if !inside {
+            let (el, et, er, eb) = (
+                EXTRA_RECT[0].load(Ordering::Relaxed),
+                EXTRA_RECT[1].load(Ordering::Relaxed),
+                EXTRA_RECT[2].load(Ordering::Relaxed),
+                EXTRA_RECT[3].load(Ordering::Relaxed),
+            );
+            let inside_main = pt.x >= l && pt.x < r && pt.y >= t && pt.y < b;
+            let inside_extra = er > el && eb > et && pt.x >= el && pt.x < er && pt.y >= et && pt.y < eb;
+            if !(inside_main || inside_extra) {
                 let packed = ((pt.y as i16 as u16 as u32) << 16) | (pt.x as i16 as u16 as u32);
                 let _ = PostMessageW(Some(HWND(TARGET.load(Ordering::Relaxed) as *mut _)), MSG.load(Ordering::Relaxed), WPARAM(0), LPARAM(packed as isize));
                 return LRESULT(1);
@@ -45,7 +53,16 @@ pub fn begin_dismiss(rect: (i32, i32, i32, i32), target: isize, msg: u32) {
     *HOOK.lock().unwrap_or_else(|e| e.into_inner()) = h;
 }
 
+pub fn set_extra_rect(rect: Option<(i32, i32, i32, i32)>) {
+    let (l, t, r, b) = rect.unwrap_or((0, 0, 0, 0));
+    EXTRA_RECT[0].store(l, Ordering::Relaxed);
+    EXTRA_RECT[1].store(t, Ordering::Relaxed);
+    EXTRA_RECT[2].store(r, Ordering::Relaxed);
+    EXTRA_RECT[3].store(b, Ordering::Relaxed);
+}
+
 pub fn end_dismiss() {
+    set_extra_rect(None);
     let h = HOOK.lock().unwrap_or_else(|e| e.into_inner()).take();
     drop(h);
 }

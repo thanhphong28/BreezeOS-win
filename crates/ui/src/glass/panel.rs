@@ -1,4 +1,4 @@
-use super::effect_graph::{backdrop_blur_brush, liquid_bevel_brush, liquid_core_brush};
+use super::effect_graph::{backdrop_blur_brush, liquid_bevel_brush, liquid_core_brush, wacos_bevel_brush, wacos_core_brush};
 use super::liquid;
 use std::cell::Cell;
 use windows::UI::Color;
@@ -30,6 +30,8 @@ pub struct GlassParams {
     pub solid: Color,
     pub highlight: f32,
     pub liquify: bool,
+    pub wacos_liquid: bool,
+    pub refract_strength: f32,
 }
 
 impl GlassParams {
@@ -44,6 +46,8 @@ impl GlassParams {
             solid: Color { A: 215, R: 226, G: 228, B: 236 },
             highlight: 1.0,
             liquify: false,
+            wacos_liquid: false,
+            refract_strength: 1.0,
         }
     }
 
@@ -75,7 +79,7 @@ pub struct GlassPanel {
     rim: ShapeVisual,
     clip_geo: CompositionRoundedRectangleGeometry,
     rim_geo: CompositionRoundedRectangleGeometry,
-    refract_key: Cell<(i32, i32, i32, u32, bool)>,
+    refract_key: Cell<(i32, i32, i32, u32, bool, bool, i32)>,
 }
 
 impl GlassPanel {
@@ -143,7 +147,7 @@ impl GlassPanel {
             rim,
             clip_geo,
             rim_geo,
-            refract_key: Cell::new((0, 0, -1, 0, false)),
+            refract_key: Cell::new((0, 0, -1, 0, false, false, -1)),
         };
         panel.paint_spec()?;
         panel.paint_rim(p.size.0, p.size.1)?;
@@ -160,7 +164,7 @@ impl GlassPanel {
         if tier == self.tier.get() && self.glass.Brush().is_ok() {
             return Ok(());
         }
-        self.refract_key.set((0, 0, -1, 0, false));
+        self.refract_key.set((0, 0, -1, 0, false, false, -1));
         self.apply_tier(tier)
     }
 
@@ -173,9 +177,11 @@ impl GlassPanel {
         cur.solid = p.solid;
         cur.highlight = p.highlight;
         cur.liquify = p.liquify;
+        cur.wacos_liquid = p.wacos_liquid;
+        cur.refract_strength = p.refract_strength;
         self.p.set(cur);
         self.tint_brush.SetColor(p.tint)?;
-        self.refract_key.set((0, 0, -1, 0, false));
+        self.refract_key.set((0, 0, -1, 0, false, false, -1));
         self.paint_spec()?;
         let (w, h) = self.rim_wh.get();
         self.paint_rim(w, h)?;
@@ -223,16 +229,29 @@ impl GlassPanel {
         let sigma_k = (p.blur_sigma * 10.0).round() as i32;
         let eff_r = (p.radius.min(w * 0.5).min(h * 0.5).round() as u32).clamp(4, 48);
         let dark = (p.tint.R as u32 + p.tint.G as u32 + p.tint.B as u32) < 384;
-        let key = (qw, qh, sigma_k, eff_r, dark);
+        let rk = (p.refract_strength.clamp(0.0, 1.0) * 100.0).round() as i32;
+        let key = (qw, qh, sigma_k, eff_r, dark, p.wacos_liquid, rk);
         if key != self.refract_key.get() {
-            if let Ok(core) = liquid_core_brush(&self.comp, p.blur_sigma, p.saturation, w, h) {
+            let core_res = if p.wacos_liquid {
+                wacos_core_brush(&self.comp, p.blur_sigma, p.saturation, w, h, p.refract_strength)
+            } else {
+                liquid_core_brush(&self.comp, p.blur_sigma, p.saturation, w, h)
+            };
+            if let Ok(core) = core_res {
                 let brush: CompositionBrush = core.cast()?;
                 self.glass.SetBrush(&brush)?;
             }
-            if let (Ok(bevel), Ok((mask_ng, caustic_ng))) = (
-                liquid_bevel_brush(&self.comp, p.blur_sigma, w, h),
-                liquid::brushes(&self.comp, p.radius, w, h, dark),
-            ) {
+            let bevel_res = if p.wacos_liquid {
+                wacos_bevel_brush(&self.comp, w, h, p.refract_strength)
+            } else {
+                liquid_bevel_brush(&self.comp, p.blur_sigma, w, h)
+            };
+            let ng_res = if p.wacos_liquid {
+                liquid::wacos_brushes(&self.comp, p.radius, w, h, dark)
+            } else {
+                liquid::brushes(&self.comp, p.radius, w, h, dark)
+            };
+            if let (Ok(bevel), Ok((mask_ng, caustic_ng))) = (bevel_res, ng_res) {
                 let mb = self.comp.CreateMaskBrush()?;
                 mb.SetSource(&bevel.cast::<CompositionBrush>()?)?;
                 mb.SetMask(&mask_ng.cast::<CompositionBrush>()?)?;
@@ -241,7 +260,7 @@ impl GlassPanel {
                 self.refract_key.set(key);
             }
         }
-        self.refract.SetOpacity(0.95)?;
+        self.refract.SetOpacity(if p.wacos_liquid { p.refract_strength.clamp(0.0, 1.0) } else { 0.95 })?;
         self.caustic.SetOpacity(1.0)?;
         self.spec.SetOpacity(0.0)?;
         self.rim.SetOpacity(0.0)?;
@@ -252,6 +271,10 @@ impl GlassPanel {
         let p = self.p.get();
         let (w, h) = self.rim_wh.get();
         let effect = match tier {
+            Tier::Full if p.wacos_liquid => Some(
+                wacos_core_brush(&self.comp, p.blur_sigma, p.saturation, w, h, p.refract_strength)
+                    .or_else(|_| backdrop_blur_brush(&self.comp, p.blur_sigma, p.saturation)),
+            ),
             Tier::Full if p.liquify => Some(
                 liquid_core_brush(&self.comp, p.blur_sigma, p.saturation, w, h)
                     .or_else(|_| backdrop_blur_brush(&self.comp, p.blur_sigma, p.saturation)),

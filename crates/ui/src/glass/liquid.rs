@@ -13,7 +13,7 @@ struct CachedMaps {
 }
 
 thread_local! {
-    static MAPS: RefCell<HashMap<(u32, bool), CachedMaps>> = RefCell::new(HashMap::new());
+    static MAPS: RefCell<HashMap<(u32, bool, bool), CachedMaps>> = RefCell::new(HashMap::new());
 }
 
 fn sdf_and_normal(px: f32, py: f32, side: f32, rad: f32) -> (f32, f32, f32) {
@@ -134,7 +134,80 @@ fn nine_grid(comp: &Compositor, surface: &CompositionDrawingSurface, inset: f32)
     Ok(ng)
 }
 
+fn build_wacos_maps(r_px: u32, dark: bool) -> (u32, f32, Vec<u8>, Vec<u8>) {
+    let r = r_px.clamp(4, 48);
+    let mid = 16u32;
+    let side = 2 * r + mid;
+    let sf = side as f32;
+    let rf = r as f32;
+    // Wide Snell-style optical bevel strictly inside Nine-Grid corner `r` so center 16x16 stays 0-alpha.
+    let bw = (rf * 0.90).clamp(3.6, 22.0);
+    let mut mask = vec![0u8; (side * side * 4) as usize];
+    let mut caustic = vec![0u8; (side * side * 4) as usize];
+
+    for y in 0..side {
+        for x in 0..side {
+            let (px, py) = (x as f32 + 0.5, y as f32 + 0.5);
+            let (d, nx, ny) = sdf_and_normal(px, py, sf, rf);
+            let cov = (0.5 - d).clamp(0.0, 1.0);
+            if cov <= 0.0 {
+                continue;
+            }
+            let inward = (-d).max(0.0);
+            let idx = ((y * side + x) * 4) as usize;
+            if inward < bw {
+                // Snell steep-near-rim meniscus profile matching WacOS Tahoe / Golden Gate
+                let u = (inward / bw).clamp(0.0, 1.0);
+                let w = (1.0 - u).powf(1.85) * cov;
+                let a = (w * 255.0).round() as u8;
+                mask[idx] = a;
+                mask[idx + 1] = a;
+                mask[idx + 2] = a;
+                mask[idx + 3] = a;
+
+                // WacOS dual-diagonal specular rim (bright top-left 0.95 & bottom-right 0.72, subtle mid 0.16) + top sheen
+                let tl = (nx * -0.707 + ny * -0.707).max(0.0);
+                let br = (nx * 0.707 + ny * 0.707).max(0.0);
+                let top_sheen = (-ny).max(0.0);
+                let rim_t = (1.0 - (inward / 1.85).clamp(0.0, 1.0)).powi(2);
+                let rim_spec = rim_t * (0.16 + 0.80 * tl.powf(1.35) + 0.58 * br.powf(1.45));
+                let sheen_t = ((inward - 0.6) / (bw * 0.42).max(2.0)).clamp(0.0, 1.0);
+                let sheen = (4.0 * sheen_t * (1.0 - sheen_t)).clamp(0.0, 1.0) * top_sheen.powf(1.6) * if dark { 0.16 } else { 0.24 };
+
+                // Restrained chromatic dispersion kiss at diagonal corners
+                let diag_off = ((nx * 0.707 + ny * -0.707).max(0.0) + (nx * -0.707 + ny * 0.707).max(0.0)).clamp(0.0, 1.0);
+                let disp = (4.0 * sheen_t * (1.0 - sheen_t)).clamp(0.0, 1.0) * diag_off.powf(1.5) * if dark { 0.13 } else { 0.09 };
+
+                let white_a = (rim_spec + sheen).clamp(0.0, 1.0);
+                let mut r_p = white_a + disp * 0.45;
+                let mut g_p = white_a + disp * 0.78;
+                let mut b_p = white_a + disp * 1.00;
+                let mut a_p = (white_a + disp).clamp(0.0, 1.0);
+
+                a_p = (a_p * cov).clamp(0.0, 1.0);
+                r_p = (r_p * cov).clamp(0.0, a_p);
+                g_p = (g_p * cov).clamp(0.0, a_p);
+                b_p = (b_p * cov).clamp(0.0, a_p);
+
+                caustic[idx] = (b_p * 255.0).round() as u8;
+                caustic[idx + 1] = (g_p * 255.0).round() as u8;
+                caustic[idx + 2] = (r_p * 255.0).round() as u8;
+                caustic[idx + 3] = (a_p * 255.0).round() as u8;
+            }
+        }
+    }
+    (side, rf, mask, caustic)
+}
+
 pub fn brushes(comp: &Compositor, radius: f32, w: f32, h: f32, dark: bool) -> Result<(CompositionNineGridBrush, CompositionNineGridBrush)> {
+    brushes_kind(comp, radius, w, h, dark, false)
+}
+
+pub fn wacos_brushes(comp: &Compositor, radius: f32, w: f32, h: f32, dark: bool) -> Result<(CompositionNineGridBrush, CompositionNineGridBrush)> {
+    brushes_kind(comp, radius, w, h, dark, true)
+}
+
+fn brushes_kind(comp: &Compositor, radius: f32, w: f32, h: f32, dark: bool, wacos: bool) -> Result<(CompositionNineGridBrush, CompositionNineGridBrush)> {
     let eff_r = radius.min(w.max(8.0) * 0.5).min(h.max(8.0) * 0.5);
     let r_px = (eff_r.round() as u32).clamp(4, 48);
     let (mask_surf, caustic_surf, inset) = MAPS.with(|cell| -> Result<_> {
@@ -142,17 +215,17 @@ pub fn brushes(comp: &Compositor, radius: f32, w: f32, h: f32, dark: bool) -> Re
         if Gfx::shared_lost() {
             map.clear();
         }
-        if let Some(c) = map.get(&(r_px, dark)) {
+        if let Some(c) = map.get(&(r_px, dark, wacos)) {
             return Ok((c.mask.clone(), c.caustic.clone(), c.inset));
         }
-        if map.len() >= 16 {
+        if map.len() >= 24 {
             map.clear();
         }
         let gfx = Gfx::shared(comp)?;
-        let (side, inset, mask_px, caustic_px) = build_maps(r_px, dark);
+        let (side, inset, mask_px, caustic_px) = if wacos { build_wacos_maps(r_px, dark) } else { build_maps(r_px, dark) };
         let mask = gfx.surface_from_bgra(side, side, &mask_px)?;
         let caustic = gfx.surface_from_bgra(side, side, &caustic_px)?;
-        map.insert((r_px, dark), CachedMaps { mask: mask.clone(), caustic: caustic.clone(), inset });
+        map.insert((r_px, dark, wacos), CachedMaps { mask: mask.clone(), caustic: caustic.clone(), inset });
         Ok((mask, caustic, inset))
     })?;
     Ok((nine_grid(comp, &mask_surf, inset)?, nine_grid(comp, &caustic_surf, inset)?))

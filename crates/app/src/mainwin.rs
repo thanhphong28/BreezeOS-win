@@ -19,6 +19,7 @@ const TIMER_TRAY: usize = 3;
 const TIMER_DISPLAY: usize = 4;
 const TIMER_FAKE_MON: usize = 5;
 const TIMER_GPU: usize = 6;
+const TIMER_SHELL_TICK: usize = 7;
 static STARTED: std::sync::OnceLock<std::time::Instant> = std::sync::OnceLock::new();
 static FAKE_SPEC: std::sync::Mutex<String> = std::sync::Mutex::new(String::new());
 
@@ -30,6 +31,7 @@ pub fn watch_displays(hwnd: HWND) {
     let _ = STARTED.set(std::time::Instant::now());
     unsafe {
         SetTimer(Some(hwnd), TIMER_GPU, 15_000, None);
+        SetTimer(Some(hwnd), TIMER_SHELL_TICK, 3000, None);
     }
     if let Some(s) = fake_spec() {
         if let Ok(mut g) = FAKE_SPEC.lock() {
@@ -293,6 +295,14 @@ unsafe extern "system" fn proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> 
                     displays_changed();
                 }
             }
+            LRESULT(0)
+        }
+        WM_TIMER if wp.0 == TIMER_SHELL_TICK => {
+            let p = crate::prefs::get();
+            if let Some(c) = COMP.with(|s| s.borrow().clone()) {
+                crate::screensaver::tick_idle(&c);
+            }
+            nacre_platform::power::tick_app_nap(p.app_nap);
             LRESULT(0)
         }
         WM_TIMER if wp.0 == TIMER_GPU => {

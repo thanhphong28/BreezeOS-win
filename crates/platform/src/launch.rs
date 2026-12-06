@@ -24,7 +24,29 @@ fn off_thread(job: impl FnOnce() + Send + 'static) {
 }
 
 pub fn open(path: &str) {
-    let path = path.split('?').next().unwrap_or(path).to_string();
+    let clean = path.split('?').next().unwrap_or(path).trim();
+    match clean.to_ascii_lowercase().as_str() {
+        "breezeos:notes" => {
+            if let Ok(exe) = std::env::current_exe() {
+                let _ = std::process::Command::new(exe).arg("--notes").spawn();
+            }
+            return;
+        }
+        "breezeos:activity-monitor" => {
+            if let Ok(exe) = std::env::current_exe() {
+                let _ = std::process::Command::new(exe).arg("--activity-monitor").spawn();
+            }
+            return;
+        }
+        "breezeos:settings" => {
+            if let Ok(exe) = std::env::current_exe() {
+                let _ = std::process::Command::new(exe).arg("--open-settings").spawn();
+            }
+            return;
+        }
+        _ => {}
+    }
+    let path = clean.to_string();
     off_thread(move || unsafe {
         ShellExecuteW(None, w!("open"), &HSTRING::from(path.as_str()), None, None, SW_SHOWNORMAL);
     });

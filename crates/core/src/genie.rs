@@ -60,13 +60,39 @@ pub fn slice(i: usize, n: usize, tau: f32, win: Rect, icon: Rect) -> ((f32, f32)
     ((left, y), (width / win.w.max(1.0), ((row_h + 1.4) / sh.max(0.001)).max(0.001)))
 }
 
-pub fn tau_at(t: f32, restore: bool) -> f32 {
+// CSS-style cubic-bezier(0.25, 0.1, 0.25, 1.0) (WacOS timing) solved for y at time x.
+fn bezier_ease(t: f32) -> f32 {
+    let (x1, y1, x2, y2) = (0.25f32, 0.1f32, 0.25f32, 1.0f32);
     let t = t.clamp(0.0, 1.0);
+    let cx = 3.0 * x1;
+    let bx = 3.0 * (x2 - x1) - cx;
+    let ax = 1.0 - cx - bx;
+    let cy = 3.0 * y1;
+    let by = 3.0 * (y2 - y1) - cy;
+    let ay = 1.0 - cy - by;
+    let (mut lo, mut hi) = (0.0f32, 1.0f32);
+    let mut u = t;
+    for _ in 0..24 {
+        let x = ((ax * u + bx) * u + cx) * u;
+        if (x - t).abs() < 1e-5 {
+            break;
+        }
+        if x < t {
+            lo = u;
+        } else {
+            hi = u;
+        }
+        u = (lo + hi) * 0.5;
+    }
+    (((ay * u + by) * u + cy) * u).clamp(0.0, 1.0)
+}
+
+pub fn tau_at(t: f32, restore: bool) -> f32 {
+    let e = bezier_ease(t);
     if restore {
-        let r = 1.0 - (1.0 - t).powi(3);
-        1.0 - smoother(r)
+        1.0 - e
     } else {
-        lerp(t, smooth(t), 0.65)
+        e
     }
 }
 

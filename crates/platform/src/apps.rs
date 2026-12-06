@@ -44,6 +44,8 @@ fn load() -> Vec<App> {
             }
         }
     }
+    out.push(App { name: "Notes".to_string(), path: "breezeos:notes".to_string() });
+    out.push(App { name: "Activity Monitor".to_string(), path: "breezeos:activity-monitor".to_string() });
     out.sort_by_key(|a| a.name.to_lowercase());
     out.dedup_by(|a, b| a.path == b.path);
     out

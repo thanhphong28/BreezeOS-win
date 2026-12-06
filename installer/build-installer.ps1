@@ -59,6 +59,10 @@ New-Item -ItemType Directory -Force (Join-Path $stage "fonts") | Out-Null
 foreach ($f in $files) { Copy-Item (Join-Path $Source $f) $stage }
 Copy-Item (Join-Path $root "LICENSE.md") $stage
 Copy-Item (Join-Path $root "assets\fonts\*") (Join-Path $stage "fonts")
+if (Test-Path (Join-Path $root "assets\iconpack")) {
+  New-Item -ItemType Directory -Force (Join-Path $stage "iconpack") | Out-Null
+  Copy-Item -Recurse -Force (Join-Path $root "assets\iconpack\*") (Join-Path $stage "iconpack")
+}
 $zip = Join-Path $dist "BreezeOS-$Version-win-x64.zip"
 Remove-Item -Force $zip -ErrorAction SilentlyContinue
 Compress-Archive -Path (Join-Path $stage "*") -DestinationPath $zip

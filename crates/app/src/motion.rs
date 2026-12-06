@@ -7,8 +7,8 @@ pub const STAGE_SWAP_MS: u32 = 340;
 pub const STRIP_SLIDE_MS: u32 = 240;
 pub const CARD_HOVER_MS: u32 = 160;
 pub const SWITCHER_MOVE_MS: u32 = 90;
-pub const CC_OPEN_MS: u32 = 420;
-pub const CC_CLOSE_MS: u32 = 170;
+pub const CC_OPEN_MS: u32 = 240;
+pub const CC_CLOSE_MS: u32 = 180;
 pub const CC_STAGGER_MS: u32 = 22;
 pub const MISSION_MS: u32 = 260;
 

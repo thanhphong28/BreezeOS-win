@@ -153,10 +153,34 @@ const CMD_TRASH_OPEN: usize = 9;
 const CMD_TRASH_EMPTY: usize = 10;
 const CMD_STACK_FOLDER: usize = 11;
 const CMD_FORGET: usize = 12;
+const CMD_LOGIN_TOGGLE: usize = 13;
+const CMD_SHOW_EXPLORER: usize = 14;
+const CMD_NATIVE_ICON: usize = 15;
+const CMD_SHOW_ALL: usize = 16;
+const CMD_HIDE_APP: usize = 17;
+const CMD_FORCE_QUIT: usize = 18;
+const CMD_NEW_EXPLORER: usize = 19;
+const CMD_SPOTLIGHT: usize = 20;
+const CMD_BG_AUTOHIDE: usize = 21;
+const CMD_BG_OVERLAY: usize = 22;
+const CMD_BG_MAGNIFY: usize = 23;
+const CMD_BG_THEME_AUTO: usize = 24;
+const CMD_BG_THEME_LIGHT: usize = 25;
+const CMD_BG_THEME_DARK: usize = 26;
 const CMD_STACK: usize = 100;
+const CMD_WIN_BASE: usize = 300;
+const CMD_RECENT_BASE: usize = 500;
 const RECENTS_KEEP: usize = 8;
 const RECENTS_SHOW: usize = 3;
 const DOWNLOADS_KEY: &str = "\u{0}downloads";
+
+fn prefer_tahoe(s: &nacre_core::settings::Settings) -> bool {
+    match s.icon_pack_set {
+        1 => true,
+        2 => false,
+        _ => s.refraction,
+    }
+}
 
 fn downloads_key() -> String {
     nacre_platform::downloads::folder().map(|p| p.to_string_lossy().to_string()).unwrap_or_default()
@@ -187,6 +211,8 @@ struct MenuInfo {
     item: Option<Item>,
     trash: bool,
     special: Option<&'static str>,
+    win_hwnds: Vec<isize>,
+    recent_files: Vec<String>,
 }
 
 struct Press {
@@ -235,7 +261,7 @@ pub struct Dock {
     stack_files: Vec<String>,
     items: Vec<Item>,
     signature: Vec<(String, bool, usize, String)>,
-    icon_key: (nacre_core::settings::IconStyle, u8, bool, bool),
+    icon_key: (nacre_core::settings::IconStyle, u8, bool, u8, bool),
     seen: Vec<String>,
 
     entries: Vec<Entry>,
@@ -484,7 +510,8 @@ impl Dock {
 
             if slot.is_none() {
                 custom_icons::install();
-                nacre_platform::iconpack::configure(&paths::config_dir().join("iconpack"), crate::prefs::get().icon_pack);
+                let s = crate::prefs::get();
+                nacre_platform::iconpack::configure_pack(&paths::config_dir().join("iconpack"), s.icon_pack, prefer_tahoe(&s));
             }
             let pins_path = paths::config_dir().join("pins.txt");
             let pins = pins::load(&pins_path);
@@ -538,7 +565,7 @@ impl Dock {
                 stack_files: Vec::new(),
                 items: vec![],
                 signature: vec![],
-                icon_key: { let p = crate::prefs::get(); (p.icon_style, p.icon_tint, p.icon_pack, crate::prefs::icon_dark()) },
+                icon_key: { let p = crate::prefs::get(); (p.icon_style, p.icon_tint, p.icon_pack, p.icon_pack_set, crate::prefs::icon_dark()) },
                 seen: vec![],
                 entries: vec![],
                 slots: vec![],
@@ -1130,10 +1157,10 @@ impl Dock {
 
     fn apply_prefs(&mut self) {
         let s = crate::prefs::get();
-        let key = (s.icon_style, s.icon_tint, s.icon_pack, crate::prefs::icon_dark());
+        let key = (s.icon_style, s.icon_tint, s.icon_pack, s.icon_pack_set, crate::prefs::icon_dark());
         if key != self.icon_key {
             self.icon_key = key;
-            nacre_platform::iconpack::configure(&paths::config_dir().join("iconpack"), s.icon_pack);
+            nacre_platform::iconpack::configure_pack(&paths::config_dir().join("iconpack"), s.icon_pack, prefer_tahoe(&s));
             self.surfaces.clear();
             self.requested.clear();
             self.signature.clear();
@@ -1600,12 +1627,12 @@ impl Dock {
 
     fn menu_info(&self, x: f32) -> MenuInfo {
         match self.entry_at(x) {
-            Some((_, Entry::App(i))) => MenuInfo { item: self.items.get(i).cloned(), trash: false, special: None },
-            Some((_, Entry::Trash)) => MenuInfo { item: None, trash: true, special: None },
-            Some((_, Entry::Downloads)) => MenuInfo { item: None, trash: false, special: Some(DOWNLOADS_KEY) },
-            Some((_, Entry::Start)) => MenuInfo { item: None, trash: false, special: Some(START_KEY) },
-            Some((_, Entry::Launchpad)) => MenuInfo { item: None, trash: false, special: Some(LAUNCHPAD_KEY) },
-            _ => MenuInfo { item: None, trash: false, special: None },
+            Some((_, Entry::App(i))) => MenuInfo { item: self.items.get(i).cloned(), trash: false, special: None, win_hwnds: Vec::new(), recent_files: Vec::new() },
+            Some((_, Entry::Trash)) => MenuInfo { item: None, trash: true, special: None, win_hwnds: Vec::new(), recent_files: Vec::new() },
+            Some((_, Entry::Downloads)) => MenuInfo { item: None, trash: false, special: Some(DOWNLOADS_KEY), win_hwnds: Vec::new(), recent_files: Vec::new() },
+            Some((_, Entry::Start)) => MenuInfo { item: None, trash: false, special: Some(START_KEY), win_hwnds: Vec::new(), recent_files: Vec::new() },
+            Some((_, Entry::Launchpad)) => MenuInfo { item: None, trash: false, special: Some(LAUNCHPAD_KEY), win_hwnds: Vec::new(), recent_files: Vec::new() },
+            _ => MenuInfo { item: None, trash: false, special: None, win_hwnds: Vec::new(), recent_files: Vec::new() },
         }
     }
 
@@ -1618,45 +1645,128 @@ impl Dock {
         crate::launchpad::close();
         self.menu_open = true;
         self.hide_popups();
-        let info = self.menu_info(x);
+        let mut info = self.menu_info(x);
         let mut items = Vec::new();
+        let tr = crate::prefs::tr;
         if info.trash {
-            items.push(menu::Item::action(CMD_TRASH_OPEN, crate::prefs::tr("Open"), true));
-            items.push(menu::Item::action(CMD_TRASH_EMPTY, crate::prefs::tr("Empty Trash"), true));
+            items.push(menu::Item::action(CMD_TRASH_OPEN, tr("Open"), true));
+            items.push(menu::Item::separator());
+            items.push(menu::Item::action(CMD_TRASH_EMPTY, tr("Empty Trash"), self.trash_full));
         }
         if let Some(it) = &info.item {
-            items.push(menu::Item::action(CMD_OPEN, crate::prefs::tr("Open"), true));
-            let can_pin = it.pinned || !it.path.contains('?');
-            items.push(menu::Item::action(CMD_PIN, crate::prefs::tr(if it.pinned { "Remove from Breeze Dock" } else { "Keep in Breeze Dock" }), can_pin));
-            if !it.pinned && !it.running() {
-                items.push(menu::Item::action(CMD_FORGET, crate::prefs::tr("Remove from Breeze Dock"), true));
+            let fg = focus::foreground();
+            for h in it.hwnds.iter().copied().take(15) {
+                let raw = focus::title(h);
+                let base = if raw.trim().is_empty() { it.name.clone() } else { raw };
+                let mut label: String = base.chars().take(44).collect();
+                if base.chars().count() > 44 {
+                    label.push('…');
+                }
+                if focus::is_minimized(h) {
+                    label = format!("♦ {label}");
+                }
+                let idx = info.win_hwnds.len();
+                info.win_hwnds.push(h);
+                items.push(menu::Item::action(CMD_WIN_BASE + idx, &label, true).checked(h == fg));
             }
-            items.push(menu::Item::action(CMD_ICON, crate::prefs::tr("Change icon…"), true));
-            if custom_icons::has(&it.path) {
-                items.push(menu::Item::action(CMD_ICON_RESET, crate::prefs::tr("Restore original icon"), true));
-            }
-            if it.running() {
+            if !info.win_hwnds.is_empty() {
                 items.push(menu::Item::separator());
-                items.push(menu::Item::action(CMD_CLOSE, crate::prefs::tr("Close"), true));
+            }
+
+            let is_explorer = it.key.ends_with("explorer.exe") || it.path.to_ascii_lowercase().ends_with("\\explorer.exe");
+            if is_explorer {
+                items.push(menu::Item::action(CMD_NEW_EXPLORER, tr("New Explorer Window"), true));
+                items.push(menu::Item::action(CMD_SPOTLIGHT, tr("Search…"), true));
+                let rec = nacre_platform::recent::list(5);
+                if !rec.is_empty() {
+                    items.push(menu::Item::separator());
+                    items.push(menu::Item::heading(tr("Recents")));
+                    for (name, target_path) in rec {
+                        let mut label: String = name.chars().take(40).collect();
+                        if name.chars().count() > 40 {
+                            label.push('…');
+                        }
+                        let idx = info.recent_files.len();
+                        info.recent_files.push(target_path);
+                        items.push(menu::Item::action(CMD_RECENT_BASE + idx, &label, true));
+                    }
+                }
+                items.push(menu::Item::separator());
+            }
+
+            let mut opts = Vec::new();
+            let can_pin = it.pinned || !it.path.contains('?');
+            if it.pinned || !it.running() {
+                opts.push(menu::Item::action(if it.pinned { CMD_PIN } else { CMD_FORGET }, tr("Remove from Breeze Dock"), true));
+            }
+            if !it.pinned || it.running() {
+                opts.push(menu::Item::action(CMD_PIN, tr("Keep in Breeze Dock"), can_pin).checked(it.pinned));
+            }
+            let can_login = !it.path.is_empty() && !it.path.starts_with("breezeos:") && !it.path.contains('?');
+            opts.push(
+                menu::Item::action(CMD_LOGIN_TOGGLE, tr("Open at Login"), can_login)
+                    .checked(can_login && nacre_platform::startup::app_open_at_login(&it.name, &it.path)),
+            );
+            let exists_on_disk = !it.path.is_empty() && std::path::Path::new(&it.path).exists();
+            if exists_on_disk {
+                opts.push(menu::Item::action(CMD_SHOW_EXPLORER, tr("Show in Explorer"), true));
+            }
+            opts.push(menu::Item::separator());
+            opts.push(menu::Item::action(CMD_ICON, tr("Change icon…"), true));
+            if custom_icons::has(&it.path) {
+                opts.push(menu::Item::action(CMD_ICON_RESET, tr("Restore original icon"), true));
+            }
+            let uses_native = nacre_platform::iconpack::uses_native(&it.path);
+            if !is_explorer && (nacre_platform::iconpack::has_pack_icon(&it.path) || uses_native) {
+                opts.push(menu::Item::action(CMD_NATIVE_ICON, tr("Use App Icon"), true).checked(uses_native));
+            }
+            items.push(menu::Item::submenu(tr("Options"), opts));
+            items.push(menu::Item::separator());
+
+            if it.running() {
+                items.push(menu::Item::action(CMD_SHOW_ALL, tr("Show All Windows"), true));
+                items.push(menu::Item::action(CMD_HIDE_APP, tr("Hide"), true));
+                if !is_explorer {
+                    items.push(menu::Item::separator());
+                    let alt_down = unsafe { (windows::Win32::UI::Input::KeyboardAndMouse::GetAsyncKeyState(0x12) as u16 & 0x8000) != 0 };
+                    if alt_down {
+                        items.push(menu::Item::action(CMD_FORCE_QUIT, tr("Force Quit"), true));
+                    } else {
+                        items.push(menu::Item::action(CMD_CLOSE, tr("Quit"), true));
+                        items.push(menu::Item::action(CMD_FORCE_QUIT, tr("Force Quit"), true));
+                    }
+                }
+            } else {
+                items.push(menu::Item::action(CMD_OPEN, tr("Open"), true));
             }
         }
         if info.special == Some(DOWNLOADS_KEY) {
-            items.push(menu::Item::action(CMD_STACK_FOLDER, crate::prefs::tr("Open Downloads folder"), true));
-            items.push(menu::Item::separator());
+            items.push(menu::Item::action(CMD_STACK_FOLDER, tr("Open Downloads folder"), true));
         } else if let Some(key) = info.special {
-            items.push(menu::Item::action(CMD_OPEN, crate::prefs::tr(if key == START_KEY { "Open Start menu" } else { "Open Apps" }), true));
-            items.push(menu::Item::action(CMD_ICON, crate::prefs::tr("Change icon…"), true));
+            let mut opts = vec![menu::Item::action(CMD_ICON, tr("Change icon…"), true)];
             if custom_icons::has(key) {
-                items.push(menu::Item::action(CMD_ICON_RESET, crate::prefs::tr("Restore original icon"), true));
+                opts.push(menu::Item::action(CMD_ICON_RESET, tr("Restore original icon"), true));
             }
+            items.push(menu::Item::submenu(tr("Options"), opts));
             items.push(menu::Item::separator());
+            items.push(menu::Item::action(CMD_OPEN, tr(if key == START_KEY { "Open Start menu" } else { "Open Apps" }), true));
         }
-        let general = info.item.is_none() && !info.trash && (info.special.is_none() || info.special == Some(START_KEY));
+        let general = info.item.is_none() && !info.trash && info.special.is_none();
         if general {
-            items.push(menu::Item::action(CMD_ADD, crate::prefs::tr("Add app to Breeze Dock…"), true));
-            items.push(menu::Item::action(CMD_SETTINGS, crate::prefs::tr("BreezeOS Settings…"), true));
+            use nacre_core::settings::{Behavior, Theme};
+            let s = crate::prefs::get();
+            items.push(menu::Item::action(CMD_BG_AUTOHIDE, tr("Turn Hiding On"), true).checked(s.dock == Behavior::Smart));
+            items.push(menu::Item::action(CMD_BG_OVERLAY, tr("Smart Overlap"), true).checked(s.dock == Behavior::Overlay));
+            items.push(menu::Item::action(CMD_BG_MAGNIFY, tr("Turn Magnification On"), true).checked(s.dock_zoom > 0));
             items.push(menu::Item::separator());
-            items.push(menu::Item::action(CMD_QUIT, crate::prefs::tr("Quit BreezeOS"), true));
+            items.push(menu::Item::action(CMD_BG_THEME_AUTO, tr("Automatic Appearance"), true).checked(s.theme == Theme::Auto));
+            items.push(menu::Item::action(CMD_BG_THEME_LIGHT, tr("Light Appearance"), true).checked(s.theme == Theme::Light));
+            items.push(menu::Item::action(CMD_BG_THEME_DARK, tr("Dark Appearance"), true).checked(s.theme == Theme::Dark));
+            items.push(menu::Item::separator());
+            items.push(menu::Item::action(CMD_ADD, tr("Add app to Breeze Dock…"), true));
+            items.push(menu::Item::action(CMD_SETTINGS, tr("Dock Settings…"), true));
+            items.push(menu::Item::separator());
+            items.push(menu::Item::action(CMD_QUIT, tr("Quit BreezeOS"), true));
         }
         while items.last().is_some_and(|i| i.separator) {
             items.pop();
@@ -1702,7 +1812,7 @@ impl Dock {
             items.push(menu::Item::separator());
         }
         items.push(menu::Item::action(CMD_STACK_FOLDER, crate::prefs::tr("Open Downloads folder"), true));
-        self.pending_menu = Some(MenuInfo { item: None, trash: false, special: Some(DOWNLOADS_KEY) });
+        self.pending_menu = Some(MenuInfo { item: None, trash: false, special: Some(DOWNLOADS_KEY), win_hwnds: Vec::new(), recent_files: Vec::new() });
         if self.menu.is_none() {
             self.menu = Menu::new(&self.comp, self.hwnd, self.dpi, self.tier).ok();
         }
@@ -1861,11 +1971,97 @@ impl Dock {
                     launch::open(&d.to_string_lossy());
                 }
             }
+            c if (CMD_WIN_BASE..CMD_RECENT_BASE).contains(&c) => {
+                if let Some(&h) = info.win_hwnds.get(c - CMD_WIN_BASE) {
+                    self.activate_target(h);
+                }
+            }
+            c if c >= CMD_RECENT_BASE => {
+                if let Some(p) = info.recent_files.get(c - CMD_RECENT_BASE) {
+                    launch::open(p);
+                }
+            }
             c if c >= CMD_STACK => {
                 if let Some(p) = self.stack_files.get(c - CMD_STACK).cloned() {
                     launch::open(&p);
                 }
             }
+            CMD_NEW_EXPLORER => {
+                launch::open("explorer.exe");
+            }
+            CMD_SPOTLIGHT => {
+                crate::spotlight::toggle();
+            }
+            CMD_LOGIN_TOGGLE => {
+                if let Some(it) = &info.item {
+                    let cur = nacre_platform::startup::app_open_at_login(&it.name, &it.path);
+                    let _ = nacre_platform::startup::set_app_open_at_login(&it.name, &it.path, !cur);
+                }
+            }
+            CMD_SHOW_EXPLORER => {
+                if let Some(it) = &info.item {
+                    if std::path::Path::new(&it.path).exists() {
+                        let _ = std::process::Command::new("explorer.exe").arg(format!("/select,{}", it.path)).spawn();
+                    }
+                }
+            }
+            CMD_NATIVE_ICON => {
+                if let Some(it) = &info.item {
+                    let cur = nacre_platform::iconpack::uses_native(&it.path);
+                    nacre_platform::iconpack::set_use_native(&it.path, !cur);
+                    self.reload_icon(&it.path);
+                    sync_pins_except(self.hwnd);
+                }
+            }
+            CMD_SHOW_ALL => {
+                crate::mission::toggle();
+            }
+            CMD_HIDE_APP => {
+                if let Some(it) = &info.item {
+                    for h in &it.hwnds {
+                        unsafe {
+                            let _ = ShowWindow(HWND(*h as *mut _), SW_MINIMIZE);
+                        }
+                    }
+                }
+            }
+            CMD_FORCE_QUIT => {
+                if let Some(it) = &info.item {
+                    let mut pids = std::collections::HashSet::new();
+                    for &h in &it.hwnds {
+                        let mut pid = 0u32;
+                        unsafe {
+                            GetWindowThreadProcessId(HWND(h as *mut _), Some(&mut pid));
+                        }
+                        if pid != 0 && pid != std::process::id() {
+                            pids.insert(pid);
+                        }
+                    }
+                    for pid in pids {
+                        let _ = nacre_platform::activity::force_quit(pid);
+                    }
+                }
+            }
+            CMD_BG_AUTOHIDE => {
+                use nacre_core::settings::Behavior;
+                crate::prefs::update(|s| {
+                    s.dock = if s.dock == Behavior::Smart { Behavior::Fixed } else { Behavior::Smart };
+                });
+            }
+            CMD_BG_OVERLAY => {
+                use nacre_core::settings::Behavior;
+                crate::prefs::update(|s| {
+                    s.dock = if s.dock == Behavior::Overlay { Behavior::Fixed } else { Behavior::Overlay };
+                });
+            }
+            CMD_BG_MAGNIFY => {
+                crate::prefs::update(|s| {
+                    s.dock_zoom = if s.dock_zoom > 0 { 0 } else { 55 };
+                });
+            }
+            CMD_BG_THEME_AUTO => crate::prefs::update(|s| s.theme = nacre_core::settings::Theme::Auto),
+            CMD_BG_THEME_LIGHT => crate::prefs::update(|s| s.theme = nacre_core::settings::Theme::Light),
+            CMD_BG_THEME_DARK => crate::prefs::update(|s| s.theme = nacre_core::settings::Theme::Dark),
             CMD_OPEN => {
                 if let Some(it) = &info.item {
                     launch::open(&it.path);

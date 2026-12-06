@@ -63,6 +63,9 @@ fn apply() {
 }
 
 fn run(a: HotAction) {
+    if prefs::get().game_mode && nacre_platform::power::is_fullscreen_game_active() {
+        return;
+    }
     log::line("hotcorner", &format!("aksi {}", a.key()));
     match a {
         HotAction::None => {}
@@ -70,7 +73,7 @@ fn run(a: HotAction) {
         HotAction::Launchpad => crate::launchpad::toggle(),
         HotAction::Desktop => keys::chord(&[keys::WIN, 0x44]),
         HotAction::Stage => prefs::update(|s| s.stage = !s.stage),
-        HotAction::Notifications => keys::chord(&[keys::WIN, 0x4E]),
+        HotAction::Notifications => crate::notification_center::toggle_default(),
         HotAction::Lock => launch::run("rundll32.exe", "user32.dll,LockWorkStation"),
     }
 }

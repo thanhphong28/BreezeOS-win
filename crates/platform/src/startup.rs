@@ -142,6 +142,52 @@ fn set_run_value(enabled: bool, exe: &Path) -> Result<(), String> {
     Ok(())
 }
 
+fn sanitize_run_name(name: &str, exe: &str) -> String {
+    let base = if !name.trim().is_empty() {
+        name.trim()
+    } else {
+        exe.rsplit(['\\', '/']).next().unwrap_or("App").trim_end_matches(".exe")
+    };
+    let clean: String = base.chars().filter(|c| c.is_alphanumeric() || *c == ' ' || *c == '-' || *c == '_').take(48).collect();
+    if clean.is_empty() { "BreezeApp".into() } else { clean }
+}
+
+pub fn app_open_at_login(name: &str, exe: &str) -> bool {
+    if exe.is_empty() || exe.starts_with("shell:") || exe.starts_with("breezeos:") {
+        return false;
+    }
+    let key_name: Vec<u16> = sanitize_run_name(name, exe).encode_utf16().chain(std::iter::once(0)).collect();
+    let mut size = 0u32;
+    unsafe {
+        RegGetValueW(HKEY_CURRENT_USER, RUN_KEY, PCWSTR(key_name.as_ptr()), RRF_RT_REG_SZ, None, None, Some(&mut size)).is_ok() && size > 0
+    }
+}
+
+pub fn set_app_open_at_login(name: &str, exe: &str, enabled: bool) -> bool {
+    if exe.is_empty() || exe.starts_with("shell:") || exe.starts_with("breezeos:") {
+        return false;
+    }
+    let key_name: Vec<u16> = sanitize_run_name(name, exe).encode_utf16().chain(std::iter::once(0)).collect();
+    unsafe {
+        if enabled {
+            let cmd = format!("\"{}\"", exe.trim_matches('"'));
+            let wide: Vec<u16> = cmd.encode_utf16().chain(std::iter::once(0)).collect();
+            RegSetKeyValueW(
+                HKEY_CURRENT_USER,
+                RUN_KEY,
+                PCWSTR(key_name.as_ptr()),
+                REG_SZ.0,
+                Some(wide.as_ptr() as *const _),
+                (wide.len() * 2) as u32,
+            )
+            .is_ok()
+        } else {
+            let err = RegDeleteKeyValueW(HKEY_CURRENT_USER, RUN_KEY, PCWSTR(key_name.as_ptr()));
+            err.is_ok() || err == ERROR_FILE_NOT_FOUND
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

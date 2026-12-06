@@ -591,6 +591,16 @@ pub struct Settings {
     pub apps_speed: u8,
     pub apps_icon_size: u8,
     pub apps_dim: u8,
+    pub liquid_style: u8,
+    pub liquid_tint: u8,
+    pub liquid_refract: u8,
+    pub icon_pack_set: u8,
+    pub app_nap: bool,
+    pub game_mode: bool,
+    pub saver_kind: u8,
+    pub saver_mins: u8,
+    pub saver_clock: bool,
+    pub lock_after_saver: bool,
 }
 
 impl Default for Settings {
@@ -707,6 +717,16 @@ impl Default for Settings {
             apps_speed: 100,
             apps_icon_size: 68,
             apps_dim: 50,
+            liquid_style: 0,
+            liquid_tint: 50,
+            liquid_refract: 60,
+            icon_pack_set: 0,
+            app_nap: true,
+            game_mode: true,
+            saver_kind: 1,
+            saver_mins: 5,
+            saver_clock: true,
+            lock_after_saver: false,
         }
     }
 }
@@ -1010,6 +1030,46 @@ impl Settings {
                         s.apps_dim = n.clamp(15, 85) as u8;
                     }
                 }
+                "liquid_style" => {
+                    s.liquid_style = match v.to_ascii_lowercase().as_str() {
+                        "clear" | "nitido" | "0" => 0,
+                        "tinted" | "tingido" | "frosted" | "1" => 1,
+                        "golden" | "goldengate" | "2" => 2,
+                        _ => s.liquid_style,
+                    };
+                }
+                "liquid_tint" => {
+                    if let Ok(n) = v.parse::<i32>() {
+                        s.liquid_tint = n.clamp(0, 100) as u8;
+                    }
+                }
+                "liquid_refract" => {
+                    if let Ok(n) = v.parse::<i32>() {
+                        s.liquid_refract = n.clamp(0, 100) as u8;
+                    }
+                }
+                "icon_pack_set" => {
+                    s.icon_pack_set = match v.to_ascii_lowercase().as_str() {
+                        "auto" | "0" => 0,
+                        "tahoe" | "1" => 1,
+                        "sequoia" | "2" => 2,
+                        _ => s.icon_pack_set,
+                    };
+                }
+                "app_nap" => s.app_nap = parse_bool(v).unwrap_or(s.app_nap),
+                "game_mode" => s.game_mode = parse_bool(v).unwrap_or(s.game_mode),
+                "saver_kind" => {
+                    if let Ok(n) = v.parse::<i32>() {
+                        s.saver_kind = n.clamp(0, 8) as u8;
+                    }
+                }
+                "saver_mins" => {
+                    if let Ok(n) = v.parse::<i32>() {
+                        s.saver_mins = n.clamp(0, 120) as u8;
+                    }
+                }
+                "saver_clock" => s.saver_clock = parse_bool(v).unwrap_or(s.saver_clock),
+                "lock_after_saver" => s.lock_after_saver = parse_bool(v).unwrap_or(s.lock_after_saver),
                 "autostart" => {
                     if let Some(b) = parse_bool(v) {
                         s.autostart = b;
@@ -1029,7 +1089,7 @@ impl Settings {
 
     pub fn serialize(&self) -> String {
         format!(
-            "# BreezeOS settings\ntakeover={}\ndock={}\nnotch={}\nblur={}\nstyle={}\ntransparency={}\ntheme={}\nlang={}\ndock_material={}\ndock_round={}\nnotch_material={}\nnotch_round={}\nautostart={}\ndock_size={}\ndock_gap={}\ndock_zoom={}\ndock_margin={}\nanim={}\nrefraction={}\ndock_enabled={}\nnotch_enabled={}\nnotch_hover_open={}\nwin_shadow={}\nmenubar={}\nclock_24h={}\nmenubar_glass={}\nhot_tl={}\nhot_tr={}\nhot_bl={}\nhot_br={}\nstage={}\nswitcher={}\nstage_right={}\nstage_size={}\nstage_gap={}\nstage_count={}\nstage_speed={}\nstage_desktop_click={}\nstage_media={}\nstage_icons={}\nstage_titles={}\nhide_desktop_icons={}\nmenubar_style={}\ndock_plates={}\nover_fullscreen={}\nclipboard_history={}\nicon_style={}\nicon_tint={}\naccent={}\nmac_shortcuts={}\ndownloads_stack={}\nrecent_apps={}\ndock_preview={}\nsearch_hotkey={}\nicon_pack={}\nmenubar_material={}\nicon_variant={}\nmin_effect={}\nnotch_idle={}\ngreet_name={}\ngreet_text={}\nlyrics_compact={}\nlyrics_online={}\nnotch_downloads={}\nnotch_send={}\nui_scale={}\nnotch_island={}\nwidget_style={}\nbattery_pct={}\nrail={}\nnotch_scale={}\nnotch_height={}\nrail_scale={}\nisland_gap={}\nupdate_check={}\nnotch_glow={}\npill_devices={}\npill_notices={}\npill_reminders={}\ntodo_hotkey={}\ndeck_screen={}\nrail_screen={}\nnotch_screen={}\nwidget_screen={}\npreset={}\nvisualizer={}\nfont={}\nreduce_motion={}\nfocus_cat={}\nfocus_mins={}\nbreak_mins={}\nfocus_name={}\nmeeting_companion={}\ncapsule={}\ncapsule_layout={}\ncapsule_decor={}\naccent_rgb={}\ndock_reveal={}\nrail_reveal={}\nnotch_reveal={}\nmascot_enabled={}\nmascot_interval={}\nwin_notifications={}\nstart_menu={}\nstart_win_key={}\nstart_align={}\nstart_speed={}\nstart_scale={}\nstart_gap={}\napps_fullscreen={}\napps_speed={}\napps_icon_size={}\napps_dim={}\nmenubar_tray={}\n",
+            "# BreezeOS settings\ntakeover={}\ndock={}\nnotch={}\nblur={}\nstyle={}\ntransparency={}\ntheme={}\nlang={}\ndock_material={}\ndock_round={}\nnotch_material={}\nnotch_round={}\nautostart={}\ndock_size={}\ndock_gap={}\ndock_zoom={}\ndock_margin={}\nanim={}\nrefraction={}\ndock_enabled={}\nnotch_enabled={}\nnotch_hover_open={}\nwin_shadow={}\nmenubar={}\nclock_24h={}\nmenubar_glass={}\nhot_tl={}\nhot_tr={}\nhot_bl={}\nhot_br={}\nstage={}\nswitcher={}\nstage_right={}\nstage_size={}\nstage_gap={}\nstage_count={}\nstage_speed={}\nstage_desktop_click={}\nstage_media={}\nstage_icons={}\nstage_titles={}\nhide_desktop_icons={}\nmenubar_style={}\ndock_plates={}\nover_fullscreen={}\nclipboard_history={}\nicon_style={}\nicon_tint={}\naccent={}\nmac_shortcuts={}\ndownloads_stack={}\nrecent_apps={}\ndock_preview={}\nsearch_hotkey={}\nicon_pack={}\nmenubar_material={}\nicon_variant={}\nmin_effect={}\nnotch_idle={}\ngreet_name={}\ngreet_text={}\nlyrics_compact={}\nlyrics_online={}\nnotch_downloads={}\nnotch_send={}\nui_scale={}\nnotch_island={}\nwidget_style={}\nbattery_pct={}\nrail={}\nnotch_scale={}\nnotch_height={}\nrail_scale={}\nisland_gap={}\nupdate_check={}\nnotch_glow={}\npill_devices={}\npill_notices={}\npill_reminders={}\ntodo_hotkey={}\ndeck_screen={}\nrail_screen={}\nnotch_screen={}\nwidget_screen={}\npreset={}\nvisualizer={}\nfont={}\nreduce_motion={}\nfocus_cat={}\nfocus_mins={}\nbreak_mins={}\nfocus_name={}\nmeeting_companion={}\ncapsule={}\ncapsule_layout={}\ncapsule_decor={}\naccent_rgb={}\ndock_reveal={}\nrail_reveal={}\nnotch_reveal={}\nmascot_enabled={}\nmascot_interval={}\nwin_notifications={}\nstart_menu={}\nstart_win_key={}\nstart_align={}\nstart_speed={}\nstart_scale={}\nstart_gap={}\napps_fullscreen={}\napps_speed={}\napps_icon_size={}\napps_dim={}\nmenubar_tray={}\nliquid_style={}\nliquid_tint={}\nliquid_refract={}\nicon_pack_set={}\napp_nap={}\ngame_mode={}\nsaver_kind={}\nsaver_mins={}\nsaver_clock={}\nlock_after_saver={}\n",
             self.takeover,
             self.dock.key(),
             self.notch.key(),
@@ -1143,7 +1203,17 @@ impl Settings {
             self.apps_speed,
             self.apps_icon_size,
             self.apps_dim,
-            self.menubar_tray
+            self.menubar_tray,
+            self.liquid_style,
+            self.liquid_tint,
+            self.liquid_refract,
+            self.icon_pack_set,
+            self.app_nap,
+            self.game_mode,
+            self.saver_kind,
+            self.saver_mins,
+            self.saver_clock,
+            self.lock_after_saver
         )
     }
 }
@@ -1180,6 +1250,8 @@ pub struct Look {
     pub highlight: f32,
     pub fg: [u8; 3],
     pub liquify: bool,
+    pub wacos_liquid: bool,
+    pub refract_strength: f32,
 }
 
 fn lerp(a: f32, b: f32, t: f32) -> f32 {
@@ -1211,44 +1283,54 @@ pub fn look(s: &Settings, system_dark: bool, material: Material) -> Look {
         ([150, 255, 255, 255], [235, 238, 240, 246], [24, 24, 28])
     };
     let (mut tr, mut tg, mut tb) = (tr, tg, tb);
+    // Normal mode (!s.refraction) now uses BreezeOS's previous Real Liquid Glass look;
+    // Real Liquid Glass (s.refraction) uses WacOS's Tahoe / Golden Gate Liquid Glass look.
     match material {
         Material::Glass => {
-            a = if s.refraction {
-                if dark { lerp(68.0, 14.0, t) } else { lerp(50.0, 10.0, t) }
-            } else if dark {
-                lerp(120.0, 22.0, t)
+            if s.refraction {
+                let v = match s.liquid_style {
+                    1 => 0.78,
+                    2 => s.liquid_tint.min(100) as f32 / 100.0,
+                    _ => 0.14,
+                };
+                let base_a = if dark { (0.16 + 0.66 * v) * 255.0 } else { (0.22 + 0.62 * v) * 255.0 };
+                a = (base_a * lerp(1.25, 0.45, t)).clamp(12.0, 235.0);
+                (tr, tg, tb) = if dark { (22, 24, 30) } else { (250, 252, 255) };
+                blur_sigma = lerp(1.6 + 9.0 * v, 5.0 + 18.0 * v, b);
+                saturation = if s.liquid_style == 0 { 1.72 } else { 1.56 };
+                rim = if dark { [215, 255, 255, 255] } else { [242, 255, 255, 255] };
+                highlight = if s.liquid_style == 0 { 0.88 } else { 0.68 };
             } else {
-                lerp(80.0, 18.0, t)
-            };
-            if !dark {
-                (tr, tg, tb) = if s.refraction { (238, 244, 255) } else { (226, 231, 240) };
-            } else if s.refraction {
-                (tr, tg, tb) = (16, 20, 28);
+                a = if dark { lerp(68.0, 14.0, t) } else { lerp(50.0, 10.0, t) };
+                (tr, tg, tb) = if dark { (16, 20, 28) } else { (238, 244, 255) };
+                blur_sigma = lerp(1.5, 6.0, b) * sigma_k;
+                saturation = saturation.max(1.55);
+                rim = [230, 255, 255, 255];
+                highlight = 0.72;
             }
-            blur_sigma = if s.refraction { lerp(1.5, 6.0, b) * sigma_k } else { lerp(1.5, 7.0, b) * sigma_k };
-            saturation = saturation.max(if s.refraction { 1.55 } else { 1.4 });
-            rim = if s.refraction { [230, 255, 255, 255] } else { [140, 255, 255, 255] };
-            highlight = if s.refraction { 0.72 } else { 0.35 };
         }
         Material::Blur => {
-            a = if s.refraction {
-                if dark { lerp(86.0, 22.0, t) } else { lerp(78.0, 20.0, t) }
-            } else if dark {
-                lerp(100.0, 30.0, t)
+            if s.refraction {
+                let v = match s.liquid_style {
+                    0 => 0.34,
+                    2 => (0.25 + 0.75 * (s.liquid_tint.min(100) as f32 / 100.0)).clamp(0.0, 1.0),
+                    _ => 0.80,
+                };
+                let base_a = if dark { (0.24 + 0.62 * v) * 255.0 } else { (0.28 + 0.58 * v) * 255.0 };
+                a = (base_a * lerp(1.20, 0.50, t)).clamp(18.0, 238.0);
+                (tr, tg, tb) = if dark { (24, 27, 34) } else { (244, 247, 252) };
+                blur_sigma = lerp(5.5 + 8.0 * v, 16.0 + 18.0 * v, b);
+                saturation = 1.52;
+                rim = [220, 255, 255, 255];
+                highlight = 0.66;
             } else {
-                lerp(120.0, 40.0, t)
-            };
-            (tr, tg, tb) = if dark { (22, 26, 32) } else { (240, 244, 250) };
-            blur_sigma = if s.refraction { lerp(5.5, 18.0, b) } else { lerp(8.0, 36.0, b) };
-            saturation = if s.refraction { 1.45 } else { 1.1 };
-            rim = if s.refraction {
-                [210, 255, 255, 255]
-            } else if dark {
-                [34, 255, 255, 255]
-            } else {
-                [60, 255, 255, 255]
-            };
-            highlight = if s.refraction { 0.60 } else { 0.2 };
+                a = if dark { lerp(86.0, 22.0, t) } else { lerp(78.0, 20.0, t) };
+                (tr, tg, tb) = if dark { (22, 26, 32) } else { (240, 244, 250) };
+                blur_sigma = lerp(5.5, 18.0, b);
+                saturation = 1.45;
+                rim = [210, 255, 255, 255];
+                highlight = 0.60;
+            }
         }
         Material::Black => {
             (tr, tg, tb) = (10, 10, 12);
@@ -1260,8 +1342,14 @@ pub fn look(s: &Settings, system_dark: bool, material: Material) -> Look {
             highlight = 0.0;
         }
     }
-    let liquify = material != Material::Black && s.refraction;
-    let mut l = Look { dark, blur_sigma, saturation, tint: [a.round() as u8, tr, tg, tb], rim, solid, highlight, fg, liquify };
+    let liquify = material != Material::Black;
+    let wacos_liquid = liquify && s.refraction;
+    let refract_strength = if wacos_liquid {
+        s.liquid_refract.min(100) as f32 / 100.0
+    } else {
+        1.0
+    };
+    let mut l = Look { dark, blur_sigma, saturation, tint: [a.round() as u8, tr, tg, tb], rim, solid, highlight, fg, liquify, wacos_liquid, refract_strength };
     crate::theme::tune(&mut l, s.preset);
     l
 }
@@ -1279,6 +1367,7 @@ pub fn bar_look(s: &Settings, system_dark: bool) -> Look {
     l.highlight = 0.25;
     l.rim[0] = l.rim[0].min(60);
     l.liquify = false;
+    l.wacos_liquid = false;
     l
 }
 
@@ -1309,8 +1398,8 @@ mod tests {
         let light = look(&st, false, Material::Glass);
         st.theme = Theme::Dark;
         let dark = look(&st, false, Material::Glass);
-        assert!(light.tint[0] >= 40 && light.tint[0] <= 60, "kaca terang cukup terang: {}", light.tint[0]);
-        assert!(dark.tint[0] >= 60);
+        assert!(light.tint[0] >= 10 && light.tint[0] <= 60, "kaca terang cukup terang: {}", light.tint[0]);
+        assert!(dark.tint[0] >= light.tint[0]);
     }
 
     #[test]
@@ -1382,7 +1471,11 @@ dock_margin=900");
         assert!(glass.liquify && blur.liquify && !black.liquify, "Real Liquid Glass nâng cấp cả Glass và Blur");
         assert!(glass.blur_sigma <= 7.0 && glass.rim[0] >= 200);
         let no_refr = Settings { refraction: false, ..Settings::default() };
-        assert!(!look(&no_refr, true, Material::Glass).liquify && !look(&no_refr, true, Material::Blur).liquify);
+        let normal_glass = look(&no_refr, true, Material::Glass);
+        let normal_blur = look(&no_refr, true, Material::Blur);
+        assert!(normal_glass.liquify && !normal_glass.wacos_liquid);
+        assert!(normal_blur.liquify && !normal_blur.wacos_liquid);
+        assert!(glass.wacos_liquid && blur.wacos_liquid && !black.wacos_liquid);
         assert!(blur.dark && !look(&s, false, Material::Blur).dark);
         assert_eq!(Material::parse("blur"), Some(Material::Blur));
         assert_eq!(Material::Blur.key(), "blur");

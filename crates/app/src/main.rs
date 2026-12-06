@@ -1,6 +1,9 @@
 #![windows_subsystem = "windows"]
 
+mod builtin_apps;
 mod controlcenter;
+mod notification_center;
+mod screensaver;
 mod dock;
 mod fx;
 mod hud;
@@ -123,6 +126,17 @@ fn main() {
         let _ = SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
     }
     log::init(paths::log());
+    {
+        let raw: Vec<String> = std::env::args().skip(1).collect();
+        if raw.iter().any(|a| a == "--notes") {
+            builtin_apps::run_notes();
+            return;
+        }
+        if raw.iter().any(|a| a == "--activity-monitor") {
+            builtin_apps::run_activity_monitor();
+            return;
+        }
+    }
     if let Some(pid) = args.after {
         let mut waited = 0;
         while waited < 150 && nacre_platform::process::is_alive(pid) {
@@ -172,6 +186,8 @@ fn main() {
 
     let Ok(main_hwnd) = mainwin::create() else { return };
     mainwin::set_compositor(&host.compositor);
+    notification_center::init(&host.compositor);
+    nacre_platform::power::sync_os_screensaver(pref.saver_kind, pref.saver_mins, pref.lock_after_saver);
     mainwin::watch_displays(main_hwnd);
     single_instance::listen(event, main_hwnd);
     mainwin::add_tray(main_hwnd);

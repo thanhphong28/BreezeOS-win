@@ -41,6 +41,7 @@ Name: "startmenu"; Description: "Create a Start menu shortcut"
 Source: "{#SourceDir}\breezeos.exe"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#SourceDir}\breezeos-guard.exe"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\assets\fonts\*"; DestDir: "{app}\fonts"; Flags: ignoreversion
+Source: "..\assets\iconpack\*"; DestDir: "{app}\iconpack"; Flags: ignoreversion recursesubdirs createallsubdirs
 Source: "..\README.md"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\LICENSE.md"; DestDir: "{app}"; Flags: ignoreversion
 
