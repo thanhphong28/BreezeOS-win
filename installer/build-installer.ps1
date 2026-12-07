@@ -1,5 +1,5 @@
 param(
-  [string]$Version = "1.3.3",
+  [string]$Version = "1.4.1",
   [switch]$NoBuild
 )
 $ErrorActionPreference = "Stop"
@@ -45,6 +45,9 @@ foreach ($f in $files) {
     if ($ascii.IndexOf($n, [StringComparison]::OrdinalIgnoreCase) -ge 0 -or $wide.IndexOf($n, [StringComparison]::OrdinalIgnoreCase) -ge 0) {
       throw "Privacy check failed: $f still contains a local path or user name. Rebuild without -NoBuild."
     }
+  }
+  if ($f -eq "breezeos.exe" -and $ascii.IndexOf("BreezeOS/$Version", [StringComparison]::Ordinal) -lt 0) {
+    throw "Version mismatch: $f does not embed BreezeOS/$Version. Update Cargo.toml or tag before packaging."
   }
 }
 Write-Host "Privacy check passed: no local paths or user name inside the binaries."

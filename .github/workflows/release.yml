@@ -7,9 +7,9 @@ on:
   workflow_dispatch:
     inputs:
       version:
-        description: "Phiên bản cần đóng gói (ví dụ: 1.3.1)"
+        description: "Phiên bản cần đóng gói (ví dụ: 1.4.1)"
         required: false
-        default: "1.3.1"
+        default: "1.4.1"
 
 permissions:
   contents: write
@@ -46,13 +46,17 @@ jobs:
         id: build
         shell: pwsh
         run: |
+          $toml = Get-Content Cargo.toml -Raw
+          if ($toml -match 'version\s*=\s*"([^"]+)"') { $cargoVer = $Matches[1] } else { throw "Cannot parse Cargo.toml version" }
           if ("${{ github.event.inputs.version }}") {
             $ver = "${{ github.event.inputs.version }}".TrimStart('v', 'V')
           } elseif ("${{ github.ref_name }}" -like "v*") {
             $ver = "${{ github.ref_name }}".TrimStart('v', 'V')
           } else {
-            $toml = Get-Content Cargo.toml -Raw
-            if ($toml -match 'version\s*=\s*"([^"]+)"') { $ver = $Matches[1] } else { throw "Cannot parse Cargo.toml version" }
+            $ver = $cargoVer
+          }
+          if ($ver -ne $cargoVer) {
+            throw "Version mismatch: tag/input '$ver' != Cargo.toml '$cargoVer'"
           }
           Write-Host "Building BreezeOS v$ver..."
           powershell -File installer\build-installer.ps1 -Version $ver
