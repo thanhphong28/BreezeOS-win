@@ -1,5 +1,5 @@
 param(
-  [string]$Version = "1.4.1",
+  [string]$Version = "1.3.3",
   [switch]$NoBuild
 )
 $ErrorActionPreference = "Stop"
@@ -46,9 +46,6 @@ foreach ($f in $files) {
       throw "Privacy check failed: $f still contains a local path or user name. Rebuild without -NoBuild."
     }
   }
-  if ($f -eq "breezeos.exe" -and $ascii.IndexOf("BreezeOS/$Version", [StringComparison]::Ordinal) -lt 0) {
-    throw "Version mismatch: $f does not embed BreezeOS/$Version. Update Cargo.toml or tag before packaging."
-  }
 }
 Write-Host "Privacy check passed: no local paths or user name inside the binaries."
 
@@ -62,10 +59,6 @@ New-Item -ItemType Directory -Force (Join-Path $stage "fonts") | Out-Null
 foreach ($f in $files) { Copy-Item (Join-Path $Source $f) $stage }
 Copy-Item (Join-Path $root "LICENSE.md") $stage
 Copy-Item (Join-Path $root "assets\fonts\*") (Join-Path $stage "fonts")
-if (Test-Path (Join-Path $root "assets\iconpack")) {
-  New-Item -ItemType Directory -Force (Join-Path $stage "iconpack") | Out-Null
-  Copy-Item -Recurse -Force (Join-Path $root "assets\iconpack\*") (Join-Path $stage "iconpack")
-}
 $zip = Join-Path $dist "BreezeOS-$Version-win-x64.zip"
 Remove-Item -Force $zip -ErrorAction SilentlyContinue
 Compress-Archive -Path (Join-Path $stage "*") -DestinationPath $zip

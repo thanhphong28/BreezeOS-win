@@ -96,7 +96,7 @@ fn take_minimize_hint(hwnd: isize) -> Option<(i32, i32, i32, i32)> {
 }
 const T_OPEN_POLL: usize = 7;
 const T_OPEN_END: usize = 8;
-const OPEN_WAIT_MS: u128 = 220;
+const OPEN_WAIT_MS: u128 = 320;
 
 struct Opening {
     hwnd: isize,
@@ -428,10 +428,10 @@ impl Kind {
     fn ms(self) -> u32 {
         let g = genie_on();
         match self {
-            Kind::Minimize => if g { 500 } else { 300 },
-            Kind::Restore => if g { 430 } else { 260 },
-            Kind::Close => 175,
-            Kind::Open => 210,
+            Kind::Minimize => if g { 440 } else { 360 },
+            Kind::Restore => if g { 400 } else { 320 },
+            Kind::Close => 270,
+            Kind::Open => 300,
         }
     }
 }
@@ -520,31 +520,49 @@ impl Fx {
                 Kind::Minimize => {
                     sprite.SetOffset(at_win)?;
                     sprite.SetScale(one)?;
-                    self.vec3(&obj, "Offset", at_win, &[(1.0, at_icon, (0.25, 0.1), (0.25, 1.0))], ms)?;
-                    self.vec3(&obj, "Scale", one, &[(1.0, Vector3 { X: sx, Y: sy, Z: 1.0 }, (0.25, 0.1), (0.25, 1.0))], ms)?;
+                    self.vec3(&obj, "Offset", at_win, &[(1.0, at_icon, (0.45, 0.0), (0.2, 1.0))], ms)?;
+                    self.vec3(
+                        &obj,
+                        "Scale",
+                        one,
+                        &[
+                            (0.55, Vector3 { X: 0.82, Y: 0.35, Z: 1.0 }, (0.3, 0.0), (0.5, 1.0)),
+                            (1.0, Vector3 { X: sx, Y: sy, Z: 1.0 }, (0.5, 0.0), (0.2, 1.0)),
+                        ],
+                        ms,
+                    )?;
                     self.scalar(&obj, "Opacity", &[(0.0, 1.0), (0.82, 1.0), (1.0, 0.0)], ms)?;
                 }
                 Kind::Restore => {
                     let from = Vector3 { X: sx, Y: sy, Z: 1.0 };
                     sprite.SetOffset(at_icon)?;
                     sprite.SetScale(from)?;
-                    self.vec3(&obj, "Offset", at_icon, &[(1.0, at_win, (0.25, 0.1), (0.25, 1.0))], ms)?;
-                    self.vec3(&obj, "Scale", from, &[(1.0, one, (0.25, 0.1), (0.25, 1.0))], ms)?;
+                    self.vec3(&obj, "Offset", at_icon, &[(1.0, at_win, (0.2, 0.8), (0.2, 1.0))], ms)?;
+                    self.vec3(
+                        &obj,
+                        "Scale",
+                        from,
+                        &[
+                            (0.45, Vector3 { X: 0.82, Y: 0.35, Z: 1.0 }, (0.2, 0.7), (0.3, 1.0)),
+                            (1.0, one, (0.2, 0.8), (0.2, 1.0)),
+                        ],
+                        ms,
+                    )?;
                     self.scalar(&obj, "Opacity", &[(0.0, 0.0), (0.12, 1.0), (1.0, 1.0)], ms)?;
                 }
                 Kind::Close => {
                     sprite.SetOffset(at_win)?;
                     sprite.SetScale(one)?;
-                    self.vec3(&obj, "Scale", one, &[(1.0, Vector3 { X: 0.94, Y: 0.94, Z: 1.0 }, (0.0, 0.0), (0.58, 1.0))], ms)?;
-                    self.scalar(&obj, "Opacity", &[(0.0, 1.0), (1.0, 0.0)], ms)?;
+                    self.vec3(&obj, "Scale", one, &[(1.0, Vector3 { X: 0.06, Y: 0.06, Z: 1.0 }, (0.33, 0.55), (0.45, 1.0))], ms)?;
+                    self.scalar(&obj, "Opacity", &[(0.0, 1.0), (0.55, 0.92), (1.0, 0.0)], ms)?;
                 }
                 Kind::Open => {
-                    let from = Vector3 { X: 0.94, Y: 0.94, Z: 1.0 };
+                    let from = Vector3 { X: 0.86, Y: 0.86, Z: 1.0 };
                     sprite.SetOffset(at_win)?;
                     sprite.SetScale(from)?;
                     sprite.SetOpacity(0.0)?;
                     self.vec3(&obj, "Scale", from, &[(1.0, one, (0.16, 1.0), (0.3, 1.0))], ms)?;
-                    self.scalar(&obj, "Opacity", &[(0.0, 0.0), (0.6, 1.0), (1.0, 1.0)], ms)?;
+                    self.scalar(&obj, "Opacity", &[(0.0, 0.0), (0.45, 1.0), (1.0, 1.0)], ms)?;
                 }
             }
             self.sprite = Some(sprite);
@@ -571,10 +589,10 @@ impl Fx {
         }
         let w = GRect { x: win.0 as f32, y: win.1 as f32, w: win.2.max(1) as f32, h: win.3.max(1) as f32 };
         let ic = GRect { x: icon.0 as f32, y: icon.1 as f32, w: icon.2.max(1) as f32, h: icon.3.max(1) as f32 };
-        let n = ((w.h / 6.0) as usize).clamp(48, 108);
+        let n = ((w.h / 10.0) as usize).clamp(40, 72);
         let sh = w.h / n as f32;
         let ms = if reverse { Kind::Restore.ms() } else { Kind::Minimize.ms() };
-        let samples = ((ms / 14) as usize).clamp(24, 36);
+        let samples = ((ms / 18) as usize).clamp(18, 28);
         let root = self.comp.CreateContainerVisual()?;
         self.surface.root.Children()?.InsertAtTop(&root)?;
         let linear: CompositionEasingFunction = self.comp.CreateLinearEasingFunction()?.cast()?;

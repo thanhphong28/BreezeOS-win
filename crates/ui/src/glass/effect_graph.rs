@@ -164,58 +164,6 @@ fn liquid_bevel_graph(w: f32, h: f32) -> Result<IGraphicsEffect> {
     Ok(D2dEffect::make(CLSID_D2D1Saturation, vec![prop_f32(1.85)?], vec![rgb.cast()?]))
 }
 
-/// WacOS Tahoe / Golden Gate Real Liquid Glass interior lens: crisp Snell-curved magnification + vibrant depth.
-pub fn wacos_core_brush(comp: &Compositor, blur_sigma: f32, saturation: f32, w: f32, h: f32, refract_strength: f32) -> Result<CompositionEffectBrush> {
-    const SRC: &str = "backdrop";
-    let k = refract_strength.clamp(0.0, 1.0);
-    let blur_sigma = blur_sigma.clamp(0.8, 42.0);
-    let saturation = saturation.clamp(1.0, 2.0);
-    let source: IGraphicsEffectSource = CompositionEffectSourceParameter::Create(&HSTRING::from(SRC))?.cast()?;
-    let zoom = 1.0 + 0.026 * k;
-    let lens = affine_2d(source, zoom, zoom, w.max(8.0) * 0.5, h.max(8.0) * 0.5, 0.0, 0.0)?;
-    let blur = D2dEffect::make(CLSID_D2D1GaussianBlur, vec![prop_f32(blur_sigma)?, prop_u32(1)?, prop_u32(1)?], vec![lens.cast()?]);
-    let fx = D2dEffect::make(CLSID_D2D1Saturation, vec![prop_f32(saturation)?], vec![blur.cast()?]);
-    let brush = comp.CreateEffectFactory(&fx)?.CreateBrush()?;
-    brush.SetSourceParameter(&HSTRING::from(SRC), &comp.CreateBackdropBrush()?)?;
-    Ok(brush)
-}
-
-/// WacOS Tahoe / Golden Gate Real Liquid Glass bevel refraction + chromatic aberration scaled by `refract_strength`.
-pub fn wacos_bevel_brush(comp: &Compositor, w: f32, h: f32, refract_strength: f32) -> Result<CompositionEffectBrush> {
-    let fx = wacos_bevel_graph(w, h, refract_strength)?;
-    let brush = comp.CreateEffectFactory(&fx)?.CreateBrush()?;
-    let backdrop = comp.CreateBackdropBrush()?;
-    for name in ["src_r", "src_g", "src_b"] {
-        brush.SetSourceParameter(&HSTRING::from(name), &backdrop)?;
-    }
-    Ok(brush)
-}
-
-fn wacos_bevel_graph(w: f32, h: f32, refract_strength: f32) -> Result<IGraphicsEffect> {
-    let (w, h) = (w.max(20.0), h.max(20.0));
-    let (cx, cy) = (w * 0.5, h * 0.5);
-    let k = refract_strength.clamp(0.0, 1.0);
-    let pull_x = (22.0 * k).min(w * 0.24);
-    let pull_y = (19.0 * k).min(h * 0.28);
-    let sx = 1.0 + (2.0 * pull_x / w).clamp(0.0, 0.44);
-    let sy = 1.0 + (2.0 * pull_y / h).clamp(0.0, 0.48);
-    let disp_x = ((7.2 * k) / w).clamp(0.0, 0.065);
-    let disp_y = ((7.2 * k) / h).clamp(0.0, 0.075);
-    let shift = 2.1 * k;
-
-    let src_r: IGraphicsEffectSource = CompositionEffectSourceParameter::Create(&HSTRING::from("src_r"))?.cast()?;
-    let src_g: IGraphicsEffectSource = CompositionEffectSourceParameter::Create(&HSTRING::from("src_g"))?.cast()?;
-    let src_b: IGraphicsEffectSource = CompositionEffectSourceParameter::Create(&HSTRING::from("src_b"))?.cast()?;
-
-    let r_ray = color_channel(affine_2d(src_r, sx - disp_x, sy - disp_y, cx, cy, -shift, -shift * 0.75)?.cast()?, 1.03, 0.0, 0.0, 1.0)?;
-    let g_ray = color_channel(affine_2d(src_g, sx, sy, cx, cy, 0.0, 0.0)?.cast()?, 0.0, 1.02, 0.0, 1.0)?;
-    let b_ray = color_channel(affine_2d(src_b, sx + disp_x, sy + disp_y, cx, cy, shift, shift * 0.75)?.cast()?, 0.0, 0.0, 1.06, 1.0)?;
-
-    let rg = add_sources(r_ray.cast()?, g_ray.cast()?)?;
-    let rgb = add_sources(rg.cast()?, b_ray.cast()?)?;
-    Ok(D2dEffect::make(CLSID_D2D1Saturation, vec![prop_f32(1.4 + 0.55 * k)?], vec![rgb.cast()?]))
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;

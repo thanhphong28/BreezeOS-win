@@ -18,7 +18,6 @@ pub const MENU_PICK: u32 = WM_APP + 12;
 pub const MENU_CLOSE: u32 = WM_APP + 13;
 
 static TARGET: AtomicIsize = AtomicIsize::new(0);
-static PARENT_HWND: AtomicIsize = AtomicIsize::new(0);
 
 #[derive(Clone)]
 pub struct Item {
@@ -28,8 +27,6 @@ pub struct Item {
     pub separator: bool,
     pub accel: String,
     pub sym: Option<nacre_core::symbols::Sym>,
-    pub checked: bool,
-    pub sub: Vec<Item>,
     pub toggle: Option<bool>,
     pub heading: bool,
     pub title: bool,
@@ -40,38 +37,13 @@ pub struct Item {
 
 impl Item {
     pub fn action(id: usize, label: &str, enabled: bool) -> Item {
-        Item {
-            id,
-            label: label.to_string(),
-            enabled,
-            separator: false,
-            accel: String::new(),
-            sym: None,
-            checked: false,
-            sub: Vec::new(),
-            toggle: None,
-            heading: false,
-            title: false,
-            lead: None,
-            trail: Vec::new(),
-            keep_open: false,
-        }
+        Item { id, label: label.to_string(), enabled, separator: false, accel: String::new(), sym: None, toggle: None, heading: false, title: false, lead: None, trail: Vec::new(), keep_open: false }
     }
     pub fn separator() -> Item {
         Item { separator: true, ..Item::action(0, "", false) }
     }
     pub fn heading(label: &str) -> Item {
         Item { heading: true, ..Item::action(0, label, false) }
-    }
-    pub fn submenu(label: &str, sub: Vec<Item>) -> Item {
-        let mut it = Item::action(0, label, !sub.is_empty());
-        it.sub = sub;
-        it.keep_open = true;
-        it
-    }
-    pub fn checked(mut self, on: bool) -> Item {
-        self.checked = on;
-        self
     }
     pub fn switch(id: usize, label: &str, on: bool) -> Item {
         Item { title: true, toggle: Some(on), keep_open: true, ..Item::action(id, label, true) }
@@ -116,52 +88,10 @@ struct Live {
     pad: f32,
     hl_max: Option<f32>,
     owner_hides: bool,
-    win_rect: (i32, i32, i32, i32),
-    dpi: f32,
-    gfx: Gfx,
-    tier: Tier,
-}
-
-struct SubMenu {
-    popup: Popup,
-    content: windows::UI::Composition::ContainerVisual,
-    highlight: SpriteVisual,
-    rect: (i32, i32, i32, i32),
-    parent_row: Option<usize>,
 }
 
 thread_local! {
     static LIVE: RefCell<Option<Live>> = const { RefCell::new(None) };
-    static SUBLIVE: RefCell<Option<Live>> = const { RefCell::new(None) };
-    static SUB: RefCell<Option<SubMenu>> = const { RefCell::new(None) };
-}
-
-fn close_submenu() {
-    nacre_platform::input::set_extra_rect(None);
-    SUBLIVE.with(|c| *c.borrow_mut() = None);
-    SUB.with(|c| {
-        if let Some(sub) = c.borrow_mut().as_mut() {
-            sub.parent_row = None;
-            sub.rect = (0, 0, 0, 0);
-            sub.popup.hide();
-        }
-    });
-}
-
-fn cursor_in_sub() -> bool {
-    SUB.with(|c| {
-        let b = c.borrow();
-        let Some(sub) = b.as_ref() else { return false };
-        if !sub.popup.is_visible() {
-            return false;
-        }
-        let mut pt = windows::Win32::Foundation::POINT::default();
-        unsafe {
-            let _ = GetCursorPos(&mut pt);
-        }
-        let (l, t, r, bt) = sub.rect;
-        pt.x >= l && pt.x < r && pt.y >= t && pt.y < bt
-    })
 }
 
 fn tint(src: &[u8], rgb: [u8; 3]) -> Vec<u8> {
@@ -243,200 +173,6 @@ fn xy(lp: LPARAM) -> (f32, f32) {
     ((lp.0 as i16) as f32, ((lp.0 >> 16) as i16) as f32)
 }
 
-unsafe extern "system" fn sub_proc(h: HWND, m: u32, _w: WPARAM, l: LPARAM) -> LRESULT {
-    let target = HWND(TARGET.load(Ordering::Relaxed) as *mut _);
-    let parent = HWND(PARENT_HWND.load(Ordering::Relaxed) as *mut _);
-    match m {
-        x if x == nacre_platform::touch::WM_TABLET_GESTURE_STATUS => LRESULT(nacre_platform::touch::TABLET_DISABLE_FLAGS),
-        WM_MOUSEACTIVATE => LRESULT(MA_NOACTIVATE as isize),
-        WM_MOUSEMOVE => {
-            let (x, y) = xy(l);
-            let mut t = TRACKMOUSEEVENT { cbSize: std::mem::size_of::<TRACKMOUSEEVENT>() as u32, dwFlags: TME_LEAVE, hwndTrack: h, dwHoverTime: 0 };
-            let _ = TrackMouseEvent(&mut t);
-            SUBLIVE.with(|c| {
-                if let Some(live) = c.borrow_mut().as_mut() {
-                    let hit = row_at(live, x, y).filter(|i| live.rows[*i].2.toggle.is_none());
-                    if hit != live.hover {
-                        set_hover(live, hit);
-                    }
-                }
-            });
-            LRESULT(0)
-        }
-        WM_MOUSELEAVE => {
-            SUBLIVE.with(|c| {
-                if let Some(live) = c.borrow_mut().as_mut() {
-                    if live.hover.is_some() {
-                        set_hover(live, None);
-                    }
-                }
-            });
-            LRESULT(0)
-        }
-        WM_LBUTTONUP | WM_RBUTTONUP => {
-            let (x, y) = xy(l);
-            let picked = SUBLIVE.with(|c| {
-                c.borrow().as_ref().and_then(|live| {
-                    row_at(live, x, y).and_then(|i| {
-                        let it = &live.rows[i].2;
-                        (it.sub.is_empty() && it.id != 0).then_some((it.id, it.keep_open || live.owner_hides))
-                    })
-                })
-            });
-            if let Some((id, keep)) = picked {
-                if !keep {
-                    close_submenu();
-                    nacre_platform::input::end_dismiss();
-                    let _ = ShowWindow(parent, SW_HIDE);
-                }
-                let _ = PostMessageW(Some(target), MENU_PICK, WPARAM(id), LPARAM(0));
-            }
-            LRESULT(0)
-        }
-        _ => DefWindowProcW(h, m, _w, l),
-    }
-}
-
-fn sync_submenu_for_hover(live: &Live, hit: Option<usize>) {
-    let Some(i) = hit else {
-        close_submenu();
-        return;
-    };
-    let (ry, _, ref it) = live.rows[i];
-    if it.sub.is_empty() {
-        close_submenu();
-        return;
-    }
-    let already = SUB.with(|c| c.borrow().as_ref().is_some_and(|s| s.popup.is_visible() && s.parent_row == Some(i)));
-    if already {
-        return;
-    }
-    let Ok(comp) = live.highlight.Compositor() else { return };
-    let d = live.dpi;
-    let items = it.sub.clone();
-    let _ = SUB.with(|c| -> Result<()> {
-        let mut guard = c.borrow_mut();
-        if guard.is_none() {
-            let mut popup = Popup::new(&comp, w!("NacreSubMenu"), Some(sub_proc), WINDOW_EX_STYLE(0), crate::prefs::glass((10.0, 10.0), 12.0 * d, crate::prefs::Role::Dark))?;
-            let _ = popup.panel.set_tier(live.tier);
-            let highlight = comp.CreateSpriteVisual()?;
-            highlight.SetBrush(&comp.CreateColorBrushWithColor(crate::prefs::accent_c(235))?)?;
-            highlight.SetOpacity(0.0)?;
-            let content = comp.CreateContainerVisual()?;
-            popup.content.Children()?.InsertAtTop(&highlight)?;
-            popup.content.Children()?.InsertAtTop(&content)?;
-            *guard = Some(SubMenu { popup, content, highlight, rect: (0, 0, 0, 0), parent_row: None });
-        }
-        let sub = guard.as_mut().unwrap();
-        let _ = sub.popup.panel.set_tier(live.tier);
-        let radius = 13.0 * d;
-        let look = crate::prefs::look(crate::prefs::Role::Themed);
-        let base = GlassParams::dark((10.0, 10.0), radius);
-        let _ = sub.popup.panel.set_params(crate::prefs::apply(base, &look));
-        let ink: [u8; 3] = if look.dark { [255, 255, 255] } else { [24, 24, 28] };
-        let pad = 6.0 * d;
-        let (row_h, sep_h, text_px) = (24.0 * d, 11.0 * d, (14.0 * d).round() as i32);
-        let style = Style { px: text_px, weight: 400 };
-        let has_sym = items.iter().any(|x| x.sym.is_some() || x.checked);
-        let sym_w = if has_sym { 22.0 * d } else { 0.0 };
-        let label_x = pad + 12.0 * d + sym_w;
-        let widest = items
-            .iter()
-            .filter(|x| !x.separator)
-            .map(|x| {
-                let mut r = label_x + measure(&x.label, &style).0 as f32;
-                if !x.accel.is_empty() {
-                    r += measure(&x.accel, &style).0 as f32 + 24.0 * d;
-                }
-                r
-            })
-            .fold(110.0f32, f32::max);
-        let w = (widest + pad + 14.0 * d).max(168.0 * d);
-        let mut rows = Vec::new();
-        let mut cy = pad;
-        for item in items {
-            let h = if item.separator { sep_h } else { row_h };
-            rows.push((cy, h, item));
-            cy += h;
-        }
-        let h = cy + pad;
-        if let Ok(kids) = sub.content.Children() {
-            let _ = kids.RemoveAll();
-        }
-        let mut boxes = Vec::new();
-        for (sry, srh, sit) in &rows {
-            let rb = comp.CreateContainerVisual()?;
-            sub.content.Children()?.InsertAtTop(&rb)?;
-            boxes.push(rb.clone());
-            if sit.separator {
-                let line = comp.CreateSpriteVisual()?;
-                line.SetSize(Vector2 { X: w - 2.0 * pad - 8.0 * d, Y: 1.0 })?;
-                line.SetOffset(Vector3 { X: pad + 4.0 * d, Y: sry + srh / 2.0, Z: 0.0 })?;
-                line.SetBrush(&comp.CreateColorBrushWithColor(Color { A: if look.dark { 36 } else { 46 }, R: ink[0], G: ink[1], B: ink[2] })?)?;
-                rb.Children()?.InsertAtTop(&line)?;
-                continue;
-            }
-            let (tw, th) = measure(&sit.label, &style);
-            if let Some(bmp) = render(&sit.label, &style, tw + 2, th) {
-                let surface = live.gfx.surface_from_bgra(bmp.w, bmp.h, &tint(&bmp.bgra, ink))?;
-                let brush = comp.CreateSurfaceBrushWithSurface(&surface)?;
-                brush.SetStretch(CompositionStretch::None)?;
-                let s = comp.CreateSpriteVisual()?;
-                s.SetBrush(&brush)?;
-                s.SetSize(Vector2 { X: (tw + 2) as f32, Y: th as f32 })?;
-                s.SetOffset(Vector3 { X: label_x, Y: sry + (srh - th as f32) / 2.0, Z: 0.0 })?;
-                s.SetOpacity(if sit.enabled { 1.0 } else { 0.38 })?;
-                rb.Children()?.InsertAtTop(&s)?;
-            }
-            let left_sym = sit.sym.or(sit.checked.then_some(nacre_core::symbols::Sym::Check));
-            if let Some(sym) = left_sym {
-                let n = (13.0 * d).round() as u32;
-                let data = nacre_core::symbols::render(sym, n, ink);
-                let surface = live.gfx.surface_from_bgra(n, n, &data)?;
-                let brush = comp.CreateSurfaceBrushWithSurface(&surface)?;
-                brush.SetStretch(CompositionStretch::None)?;
-                let s = comp.CreateSpriteVisual()?;
-                s.SetBrush(&brush)?;
-                s.SetSize(Vector2 { X: n as f32, Y: n as f32 })?;
-                s.SetOffset(Vector3 { X: pad + 10.0 * d, Y: sry + (srh - n as f32) / 2.0, Z: 0.0 })?;
-                s.SetOpacity(if sit.enabled { 0.92 } else { 0.38 })?;
-                rb.Children()?.InsertAtTop(&s)?;
-            }
-        }
-        let (wi, hi) = (w.ceil() as i32, h.ceil() as i32);
-        let (pl, pt_y, pr, _) = live.win_rect;
-        let mon = nacre_platform::monitors::at(pl, pt_y).area;
-        let sx = if pr + 3 + wi <= mon.right() - 4 { pr + 3 } else { (pl - wi - 3).max(mon.x + 4) };
-        let sy = (pt_y + (ry - pad).round() as i32).clamp(mon.y + 4, (mon.bottom() - hi - 4).max(mon.y + 4));
-        sub.popup.set_rect(sx, sy, wi, hi)?;
-        sub.popup.panel.set_radius(radius)?;
-        sub.highlight.SetOpacity(0.0)?;
-        sub.highlight.SetBrush(&comp.CreateColorBrushWithColor(crate::prefs::accent_c(235))?)?;
-        sub.rect = (sx, sy, sx + wi, sy + hi);
-        sub.parent_row = Some(i);
-        SUBLIVE.with(|sc| {
-            *sc.borrow_mut() = Some(Live {
-                rows,
-                size: (w, h),
-                hover: None,
-                highlight: sub.highlight.clone(),
-                boxes,
-                pad,
-                hl_max: None,
-                owner_hides: live.owner_hides,
-                win_rect: sub.rect,
-                dpi: d,
-                gfx: live.gfx.clone(),
-                tier: live.tier,
-            });
-        });
-        nacre_platform::input::set_extra_rect(Some(sub.rect));
-        sub.popup.show();
-        sub.popup.fade_in(&comp, true);
-        Ok(())
-    });
-}
-
 unsafe extern "system" fn proc(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRESULT {
     let target = HWND(TARGET.load(Ordering::Relaxed) as *mut _);
     match m {
@@ -451,44 +187,30 @@ unsafe extern "system" fn proc(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRESULT
                     let hit = row_at(live, x, y).filter(|i| live.rows[*i].2.toggle.is_none());
                     if hit != live.hover {
                         set_hover(live, hit);
-                        sync_submenu_for_hover(live, hit);
                     }
                 }
             });
             LRESULT(0)
         }
         WM_MOUSELEAVE => {
-            if !cursor_in_sub() {
-                LIVE.with(|c| {
-                    if let Some(live) = c.borrow_mut().as_mut() {
-                        if live.hover.is_some() {
-                            set_hover(live, None);
-                            close_submenu();
-                        }
+            LIVE.with(|c| {
+                if let Some(live) = c.borrow_mut().as_mut() {
+                    if live.hover.is_some() {
+                        set_hover(live, None);
                     }
-                });
-            }
+                }
+            });
             LRESULT(0)
         }
         WM_LBUTTONUP | WM_RBUTTONUP => {
             let (x, y) = xy(l);
-            let picked = LIVE.with(|c| {
-                c.borrow().as_ref().and_then(|live| {
-                    row_at(live, x, y).and_then(|i| {
-                        let it = &live.rows[i].2;
-                        it.sub.is_empty().then_some((it.id, it.keep_open || live.owner_hides))
-                    })
-                })
-            });
+            let picked = LIVE.with(|c| c.borrow().as_ref().and_then(|live| row_at(live, x, y).map(|i| (live.rows[i].2.id, live.rows[i].2.keep_open || live.owner_hides))));
             if let Some((id, keep)) = picked {
                 if !keep {
-                    close_submenu();
                     nacre_platform::input::end_dismiss();
                     let _ = ShowWindow(h, SW_HIDE);
                 }
-                if id != 0 {
-                    let _ = PostMessageW(Some(target), MENU_PICK, WPARAM(id), LPARAM(0));
-                }
+                let _ = PostMessageW(Some(target), MENU_PICK, WPARAM(id), LPARAM(0));
             }
             LRESULT(0)
         }
@@ -507,7 +229,6 @@ pub struct Menu {
     content: windows::UI::Composition::ContainerVisual,
     highlight: SpriteVisual,
     dpi: f32,
-    tier: Tier,
     card: Option<Card>,
     closing: bool,
     pop_at: Vector3,
@@ -526,7 +247,7 @@ impl Menu {
         let content = comp.CreateContainerVisual()?;
         popup.content.Children()?.InsertAtTop(&highlight)?;
         popup.content.Children()?.InsertAtTop(&content)?;
-        Ok(Menu { target: dock_hwnd, popup, content, highlight, dpi, tier, card: None, closing: false, pop_at: Vector3 { X: 0.0, Y: 0.0, Z: 0.0 } })
+        Ok(Menu { target: dock_hwnd, popup, content, highlight, dpi, card: None, closing: false, pop_at: Vector3 { X: 0.0, Y: 0.0, Z: 0.0 } })
     }
 
     pub fn set_card(&mut self, card: Option<Card>) {
@@ -545,10 +266,9 @@ impl Menu {
         if !self.popup.is_visible() || self.closing {
             return;
         }
-        close_submenu();
         nacre_platform::input::end_dismiss();
         LIVE.with(|c| *c.borrow_mut() = None);
-        if crate::motion::pop_out(comp, self.popup.root(), self.pop_at, 0.92, crate::motion::CC_CLOSE_MS).is_ok() {
+        if crate::motion::pop_out(comp, self.popup.root(), self.pop_at, 0.55, crate::motion::CC_CLOSE_MS).is_ok() {
             self.closing = true;
             unsafe {
                 SetTimer(Some(self.popup.hwnd), T_HIDE, crate::motion::CC_CLOSE_MS + 20, None);
@@ -563,12 +283,10 @@ impl Menu {
     }
 
     pub fn set_tier(&mut self, t: Tier) {
-        self.tier = t;
         let _ = self.popup.panel.set_tier(t);
     }
 
     pub fn destroy(&mut self) {
-        close_submenu();
         nacre_platform::input::end_dismiss();
         LIVE.with(|c| *c.borrow_mut() = None);
         unsafe {
@@ -586,9 +304,7 @@ impl Menu {
 
     #[allow(clippy::too_many_arguments)]
     fn show_impl(&mut self, comp: &Compositor, gfx: &Gfx, items: Vec<Item>, x: i32, y: i32, above: bool, right_aligned: bool) -> Result<()> {
-        close_submenu();
         TARGET.store(self.target.0 as isize, Ordering::Relaxed);
-        PARENT_HWND.store(self.popup.hwnd.0 as isize, Ordering::Relaxed);
         let d = self.dpi;
         if self.closing {
             self.closing = false;
@@ -609,7 +325,7 @@ impl Menu {
         let style = Style { px: text_px, weight: 400 };
         let head_px = (12.0 * d).round() as i32;
         let style_of = |it: &Item| Style { px: if it.heading { head_px } else { text_px }, weight: if it.title { 700 } else if it.heading { 600 } else { 400 } };
-        let has_sym = items.iter().any(|i| i.sym.is_some() || i.checked);
+        let has_sym = items.iter().any(|i| i.sym.is_some());
         let sym_w = if has_sym { 24.0 * d } else { 0.0 };
         let lead_d = 26.0 * d;
         let sw = (32.0 * d, 19.0 * d);
@@ -627,9 +343,8 @@ impl Menu {
                 if i.toggle.is_some() {
                     r += sw.0 + 20.0 * d;
                 }
-                let trails = i.trail.len() + usize::from(!i.sub.is_empty());
-                if trails > 0 {
-                    r += trails as f32 * (trail_px + 6.0 * d) + 14.0 * d;
+                if !i.trail.is_empty() {
+                    r += i.trail.len() as f32 * (trail_px + 6.0 * d) + 14.0 * d;
                 }
                 r
             })
@@ -699,12 +414,11 @@ impl Menu {
                 s.SetOpacity(if it.heading { 0.5 } else if it.enabled { 1.0 } else { 0.38 })?;
                 rb.Children()?.InsertAtTop(&s)?;
             }
-            let left_sym = it.sym.or(it.checked.then_some(nacre_core::symbols::Sym::Check));
-            if let Some(sym) = left_sym {
-                let n = (14.0 * d).round() as u32;
+            if let Some(sym) = it.sym {
+                let n = (15.0 * d).round() as u32;
                 let s = symbol(sym, n, ink)?;
-                s.SetOffset(Vector3 { X: pad + 11.0 * d, Y: ry + (rh - n as f32) / 2.0, Z: 0.0 })?;
-                s.SetOpacity(if it.enabled { 0.92 } else { 0.38 })?;
+                s.SetOffset(Vector3 { X: pad + 12.0 * d, Y: ry + (rh - n as f32) / 2.0, Z: 0.0 })?;
+                s.SetOpacity(if it.enabled { 0.9 } else { 0.38 })?;
                 rb.Children()?.InsertAtTop(&s)?;
             }
             if let Some((sym, on)) = it.lead {
@@ -728,15 +442,6 @@ impl Menu {
                 rb.Children()?.InsertAtTop(&knob)?;
             }
             let mut rx = w - pad - 12.0 * d;
-            if !it.sub.is_empty() {
-                let n = (13.0 * d).round() as u32;
-                let s = symbol(nacre_core::symbols::Sym::ChevronRight, n, ink)?;
-                rx -= n as f32;
-                s.SetOffset(Vector3 { X: rx.round(), Y: (ry + (rh - n as f32) / 2.0).round(), Z: 0.0 })?;
-                s.SetOpacity(if it.enabled { 0.72 } else { 0.35 })?;
-                rb.Children()?.InsertAtTop(&s)?;
-                rx -= 6.0 * d;
-            }
             for sym in it.trail.iter().rev() {
                 let n = trail_px.round() as u32;
                 let s = symbol(*sym, n, ink)?;
@@ -765,20 +470,7 @@ impl Menu {
         self.highlight.SetOpacity(0.0)?;
         self.highlight.SetBrush(&comp.CreateColorBrushWithColor(crate::prefs::accent_c(235))?)?;
         LIVE.with(|c| {
-            *c.borrow_mut() = Some(Live {
-                rows,
-                size: (w, h),
-                hover: None,
-                highlight: self.highlight.clone(),
-                boxes: boxes.iter().map(|b| b.0.clone()).collect(),
-                pad,
-                hl_max: card.map(|_| (radius - pad).max(6.0 * d)),
-                owner_hides: card.is_some(),
-                win_rect: (px, py, px + wi, py + hi),
-                dpi: d,
-                gfx: gfx.clone(),
-                tier: self.tier,
-            });
+            *c.borrow_mut() = Some(Live { rows, size: (w, h), hover: None, highlight: self.highlight.clone(), boxes: boxes.iter().map(|b| b.0.clone()).collect(), pad, hl_max: card.map(|_| (radius - pad).max(6.0 * d)), owner_hides: card.is_some() });
         });
         if refresh {
             let mut pt = windows::Win32::Foundation::POINT::default();
@@ -796,9 +488,9 @@ impl Menu {
             let ax = if right_aligned { wi as f32 - 24.0 * d } else { ((anchor - px) as f32 + 12.0 * d).clamp(0.0, wi as f32) };
             self.pop_at = Vector3 { X: ax, Y: 0.0, Z: 0.0 };
             self.popup.show();
-            let _ = crate::motion::pop_in(comp, self.popup.root(), self.pop_at, 0.95, 1.0, 0, crate::motion::CC_OPEN_MS);
+            let _ = crate::motion::pop_in(comp, self.popup.root(), self.pop_at, 0.45, 1.025, 40, crate::motion::CC_OPEN_MS);
             for (i, (rb, cy)) in boxes.iter().enumerate() {
-                let _ = crate::motion::pop_in(comp, rb, Vector3 { X: w / 2.0, Y: *cy, Z: 0.0 }, 0.96, 1.0, 20 + i as u32 * 8, 220);
+                let _ = crate::motion::pop_in(comp, rb, Vector3 { X: w / 2.0, Y: *cy, Z: 0.0 }, 0.7, 1.04, 80 + i as u32 * crate::motion::CC_STAGGER_MS, 360);
             }
         } else {
             self.popup.show();
@@ -815,7 +507,6 @@ impl Menu {
     }
 
     pub fn hide(&self) {
-        close_submenu();
         nacre_platform::input::end_dismiss();
         unsafe {
             let _ = KillTimer(Some(self.popup.hwnd), T_HIDE);

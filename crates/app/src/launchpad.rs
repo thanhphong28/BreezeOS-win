@@ -341,10 +341,10 @@ fn animate_open(
         return;
     }
 
-    let bg_ms = apps_ms(240);
-    let zoom_ms = apps_ms(300);
-    let grid_fade_ms = apps_ms(200);
-    let chrome_ms = apps_ms(260);
+    let bg_ms = apps_ms(270);
+    let zoom_ms = apps_ms(380);
+    let grid_fade_ms = apps_ms(220);
+    let chrome_ms = apps_ms(310);
     let warmup = TimeSpan { Duration: 10 * 10_000 }; // 10ms VSync align so Frame 0 DWM shader attach never drops frames
 
     let go = || -> windows_core::Result<()> {
@@ -372,7 +372,7 @@ fn animate_open(
         grid_zoom.cast::<CompositionObject>()?.StartAnimation(&HSTRING::from("Opacity"), &go_anim)?;
 
         let gs = comp.CreateVector3KeyFrameAnimation()?;
-        gs.InsertKeyFrame(0.0, Vector3 { X: 1.07, Y: 1.07, Z: 1.0 })?;
+        gs.InsertKeyFrame(0.0, Vector3 { X: 1.16, Y: 1.16, Z: 1.0 })?;
         gs.InsertKeyFrameWithEasingFunction(1.0, Vector3 { X: 1.0, Y: 1.0, Z: 1.0 }, &macos_zoom)?;
         gs.SetDuration(TimeSpan { Duration: zoom_ms as i64 * 10_000 })?;
         gs.SetDelayTime(warmup)?;
@@ -441,7 +441,7 @@ pub fn close() {
             sys::trim_later(3000);
             return;
         }
-        let close_ms = apps_ms(200);
+        let close_ms = apps_ms(235);
         let fade_ms = (close_ms * 82 / 100).max(60);
         let go = || -> windows_core::Result<()> {
             let (w, h) = s.size;
@@ -451,7 +451,7 @@ pub fn close() {
 
             let gs = s.comp.CreateVector3KeyFrameAnimation()?;
             gs.InsertKeyFrame(0.0, Vector3 { X: 1.0, Y: 1.0, Z: 1.0 })?;
-            gs.InsertKeyFrameWithEasingFunction(1.0, Vector3 { X: 1.06, Y: 1.06, Z: 1.0 }, &ease_out)?;
+            gs.InsertKeyFrameWithEasingFunction(1.0, Vector3 { X: 1.13, Y: 1.13, Z: 1.0 }, &ease_out)?;
             gs.SetDuration(TimeSpan { Duration: close_ms as i64 * 10_000 })?;
             s.grid_zoom.cast::<CompositionObject>()?.StartAnimation(&HSTRING::from("Scale"), &gs)?;
 
@@ -614,7 +614,7 @@ impl FullApps {
         let (w, h) = self.size;
         let _ = self.popup.root().SetOpacity(0.0);
         let _ = self.grid_zoom.SetCenterPoint(Vector3 { X: w / 2.0, Y: h / 2.0, Z: 0.0 });
-        let _ = self.grid_zoom.SetScale(Vector3 { X: 1.07, Y: 1.07, Z: 1.0 });
+        let _ = self.grid_zoom.SetScale(Vector3 { X: 1.16, Y: 1.16, Z: 1.0 });
         let _ = self.grid_zoom.SetOpacity(0.0);
         let _ = self.search_layer.SetOpacity(0.0);
         let _ = self.search_layer.SetOffset(Vector3 { X: 0.0, Y: -10.0 * self.dpi, Z: 0.0 });

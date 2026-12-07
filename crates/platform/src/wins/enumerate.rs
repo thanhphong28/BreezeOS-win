@@ -125,19 +125,6 @@ unsafe extern "system" fn each(hwnd: HWND, lparam: LPARAM) -> BOOL {
         return BOOL(1);
     }
     let class = class_of(hwnd);
-    if class == "BreezeOSNotes" {
-        ctx.out.push(Win { hwnd: hwnd.0 as isize, path: "breezeos:notes".to_string(), title, name: "Notes".to_string() });
-        return BOOL(1);
-    }
-    if class == "BreezeOSActivityMonitor" {
-        ctx.out.push(Win {
-            hwnd: hwnd.0 as isize,
-            path: "breezeos:activity-monitor".to_string(),
-            title,
-            name: "Activity Monitor".to_string(),
-        });
-        return BOOL(1);
-    }
     if file == "explorer.exe" && class != "CabinetWClass" && class != "ExploreWClass" {
         return BOOL(1);
     }

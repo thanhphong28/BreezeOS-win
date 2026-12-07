@@ -55,13 +55,6 @@ fn shell_name(path: &str) -> String {
 }
 
 pub fn friendly(path: &str) -> String {
-    match path.trim().to_ascii_lowercase().as_str() {
-        "breezeos:notes" => return "Notes".to_string(),
-        "breezeos:activity-monitor" => return "Activity Monitor".to_string(),
-        "breezeos:settings" => return "Settings".to_string(),
-        "breezeos:launchpad" | "abra:launchpad" => return "Apps".to_string(),
-        _ => {}
-    }
     if let Some((_, title)) = path.split_once('?') {
         return title.trim().to_string();
     }

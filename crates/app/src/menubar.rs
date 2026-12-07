@@ -1479,7 +1479,7 @@ impl Bar {
             CLOCK => {
                 crate::controlcenter::close();
                 crate::traymenu::close();
-                crate::notification_center::toggle(&self.comp, self.area, self.h, self.dpi);
+                nacre_platform::notifs::open_notification_center_on(self.area, self.h);
             }
             _ => {}
         }

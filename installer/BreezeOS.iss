@@ -1,5 +1,5 @@
 #ifndef AppVersion
-  #define AppVersion "1.4.1"
+  #define AppVersion "1.3.3"
 #endif
 #ifndef SourceDir
   #define SourceDir "..\target\release"
@@ -41,7 +41,6 @@ Name: "startmenu"; Description: "Create a Start menu shortcut"
 Source: "{#SourceDir}\breezeos.exe"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#SourceDir}\breezeos-guard.exe"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\assets\fonts\*"; DestDir: "{app}\fonts"; Flags: ignoreversion
-Source: "..\assets\iconpack\*"; DestDir: "{app}\iconpack"; Flags: ignoreversion recursesubdirs createallsubdirs
 Source: "..\README.md"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\LICENSE.md"; DestDir: "{app}"; Flags: ignoreversion
 

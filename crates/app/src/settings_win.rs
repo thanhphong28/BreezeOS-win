@@ -21,16 +21,14 @@ use windows_numerics::{Vector2, Vector3};
 
 const WM_CLOSE_SELF: u32 = WM_APP + 50;
 const T_MOMENTUM: usize = 91;
-const W: f32 = 800.0;
-const H: f32 = 620.0;
-const SIDEBAR_W: f32 = 236.0;
+const W: f32 = 780.0;
+const H: f32 = 560.0;
+const SIDEBAR_W: f32 = 214.0;
 const CONTENT_X: f32 = SIDEBAR_W + 24.0;
 const CONTENT_W: f32 = W - SIDEBAR_W - 48.0;
-const VIEW_TOP: f32 = 52.0;
+const VIEW_TOP: f32 = 56.0;
 const SIDE_INSET: f32 = 8.0;
 const SIDE_RADIUS: f32 = 18.0;
-const SIDE_GAP: f32 = 12.0;
-const GROUP_R: f32 = 10.0;
 
 fn side_glass(mut g: nacre_ui::glass::GlassParams) -> nacre_ui::glass::GlassParams {
     g.blur_sigma = g.blur_sigma.max(if g.liquify { 5.0 } else { 16.0 });
@@ -217,25 +215,6 @@ enum Action {
     MascotOn,
     MascotInterval(u8),
     MascotPreview,
-    LiquidStyle(u8),
-    RestartGlass,
-    IconPackSet(u8),
-    PowerMode(u8),
-    DisplayOffCycle,
-    SleepOffCycle,
-    AppNap,
-    GameMode,
-    PowerSettingsUri,
-    SaverKindCycle,
-    SaverMinsCycle,
-    SaverClock,
-    SaverLock,
-    SaverPreview,
-    HelloLockWake,
-    HelloUri(u8),
-    LockNow,
-    OpenNotes,
-    OpenActivityMonitor,
 }
 
 struct Region {
@@ -259,17 +238,12 @@ enum RowDef {
     Order(&'static str, bool, u8, bool, bool),
     Theme(String, String, u8, Option<Action>),
     Shortcut(&'static str, String, bool, bool),
-    Hero(&'static str, [u8; 3], &'static str, &'static str),
-    Value(&'static str, String),
-    Note(&'static str),
-    LiquidPreview(u8, u8),
 }
 
 #[derive(Clone, Copy)]
 enum Thumb {
     Appear(u8),
     Icon(nacre_core::settings::IconStyle),
-    LiquidMat(u8),
 }
 
 const ACCENT_KEEP: u8 = 254;
@@ -278,19 +252,7 @@ const ACCENT_NAMES: [&str; 9] = ["Multicolor", "Blue", "Purple", "Pink", "Red", 
 
 fn row_label(r: &RowDef) -> &'static str {
     match r {
-        RowDef::Toggle(l, ..)
-        | RowDef::Seg(l, ..)
-        | RowDef::Slider(l, ..)
-        | RowDef::Pick(l, ..)
-        | RowDef::Swatches(l, ..)
-        | RowDef::Thumbs(l, ..)
-        | RowDef::Text(l, ..)
-        | RowDef::Order(l, ..)
-        | RowDef::Shortcut(l, ..)
-        | RowDef::Value(l, ..) => l,
-        RowDef::Hero(_, _, t, _) => t,
-        RowDef::Note(n) => n,
-        RowDef::LiquidPreview(..) => "Liquid Glass",
+        RowDef::Toggle(l, ..) | RowDef::Seg(l, ..) | RowDef::Slider(l, ..) | RowDef::Pick(l, ..) | RowDef::Swatches(l, ..) | RowDef::Thumbs(l, ..) | RowDef::Text(l, ..) | RowDef::Order(l, ..) | RowDef::Shortcut(l, ..) => l,
         RowDef::Radios(..) | RowDef::Theme(..) => "",
     }
 }
@@ -339,12 +301,7 @@ fn close_button(d: f32) -> (f32, f32, f32) {
 }
 
 fn user_name() -> String {
-    let full = nacre_platform::power::user_display_name();
-    if !full.is_empty() {
-        full
-    } else {
-        std::env::var("USERNAME").ok().filter(|u| !u.is_empty()).unwrap_or_else(|| "BreezeOS".to_string())
-    }
+    std::env::var("USERNAME").ok().filter(|u| !u.is_empty()).unwrap_or_else(|| "BreezeOS".to_string())
 }
 
 struct Win {
@@ -653,8 +610,6 @@ impl Win {
             28 => (50.0, 150.0, "%"),
             29 => (52.0, 92.0, " dp"),
             30 => (15.0, 85.0, "%"),
-            31 => (0.0, 100.0, "%"),
-            32 => (0.0, 100.0, "%"),
             _ => (0.0, 100.0, "%"),
         }
     }
@@ -674,20 +629,11 @@ impl Win {
 
     fn row_height(r: &RowDef) -> f32 {
         match r {
-            RowDef::Slider(..) => 48.0,
-            RowDef::Thumbs(_, opts, _) => {
-                if matches!(opts.first().map(|o| o.1), Some(Thumb::LiquidMat(_))) {
-                    104.0
-                } else {
-                    94.0
-                }
-            }
+            RowDef::Slider(..) => 50.0,
+            RowDef::Thumbs(..) => 96.0,
             RowDef::Radios(..) => 34.0,
-            RowDef::Swatches(..) => 56.0,
-            RowDef::Hero(..) => 112.0,
-            RowDef::Note(..) => 34.0,
-            RowDef::LiquidPreview(..) => 176.0,
-            _ => 42.0,
+            RowDef::Swatches(..) => 58.0,
+            _ => 44.0,
         }
     }
 
@@ -695,15 +641,13 @@ impl Win {
         let d = self.dpi;
         let (x0, cw) = (CONTENT_X * d, CONTENT_W * d);
         let total: f32 = rows.iter().map(|r| Self::row_height(r) * d).sum();
-        // WacOS grouped card: 10dp radius + subtle card surface & hairline outline
-        self.rect(c, x0 - 1.0, y0 - 1.0, cw + 2.0, total + 2.0, (GROUP_R + 0.5) * d, col(look.fg, if look.dark { 26 } else { 18 }));
-        self.rect(c, x0, y0, cw, total, GROUP_R * d, col(if look.dark { [38, 38, 42] } else { [247, 247, 250] }, if look.dark { 170 } else { 215 }));
+        self.rect(c, x0, y0, cw, total, 12.0 * d, col(look.fg, if look.dark { 22 } else { 16 }));
         let mut y = y0;
         let accent = prefs::accent();
         for (i, r) in rows.iter().enumerate() {
             let rh = Self::row_height(r) * d;
-            if i > 0 && !matches!(r, RowDef::Radios(..) | RowDef::Note(..)) {
-                self.rect(c, x0 + 14.0 * d, y, cw - 28.0 * d, 1.0, 0.0, col(look.fg, if look.dark { 24 } else { 20 }));
+            if i > 0 && !matches!(r, RowDef::Radios(..)) {
+                self.rect(c, x0 + 16.0 * d, y, cw - 32.0 * d, 1.0, 0.0, col(look.fg, 28));
             }
             let (lx, rx) = (x0 + 16.0 * d, x0 + cw - 16.0 * d);
             match r {
@@ -806,17 +750,9 @@ impl Win {
                 }
                 RowDef::Thumbs(label, opts, sel) => {
                     self.text(c, label, lx, y + 14.0 * d, 13.5, 400, look.fg, 0.95, 0);
-                    let first_kind = opts.first().map(|o| o.1);
-                    let icon_kind = matches!(first_kind, Some(Thumb::Icon(_)));
-                    let mat_kind = matches!(first_kind, Some(Thumb::LiquidMat(_)));
-                    let (tw, th) = if icon_kind {
-                        (48.0 * d, 48.0 * d)
-                    } else if mat_kind {
-                        (86.0 * d, 54.0 * d)
-                    } else {
-                        (70.0 * d, 46.0 * d)
-                    };
-                    let gap = if mat_kind { 12.0 * d } else { 16.0 * d };
+                    let icon_kind = matches!(opts.first().map(|o| o.1), Some(Thumb::Icon(_)));
+                    let (tw, th) = if icon_kind { (48.0 * d, 48.0 * d) } else { (70.0 * d, 46.0 * d) };
+                    let gap = 16.0 * d;
                     let total = opts.len() as f32 * tw + (opts.len() as f32 - 1.0) * gap;
                     let mut x = rx - total;
                     let ty = y + 12.0 * d;
@@ -832,10 +768,6 @@ impl Win {
                         let (pw, ph) = (tw.round() as u32, th.round() as u32);
                         let surf = match *kind {
                             Thumb::Appear(k) => self.thumb_surface(format!("appear|{k}|{pw}x{ph}"), pw, ph, || nacre_core::preview::appearance(k, pw, ph)),
-                            Thumb::LiquidMat(k) => {
-                                let dk = look.dark;
-                                self.thumb_surface(format!("lmat|{k}|{dk}|{pw}x{ph}"), pw, ph, || nacre_core::preview::liquid_material_tile(k, dk, pw, ph))
-                            }
                             Thumb::Icon(st) => {
                                 let tint = s0.icon_tint;
                                 self.thumb_surface(format!("icon|{st:?}|{tint}|{dark_icons}|{pw}"), pw, pw, || nacre_core::preview::icon_tile(st, tint, dark_icons, pw))
@@ -969,50 +901,6 @@ impl Win {
                     let fg = if *recording { [255, 255, 255] } else { look.fg };
                     self.text(c, shown, bx + vw / 2.0, by + (bh - 16.0 * d) / 2.0 - 1.0, 12.5, 600, fg, 1.0, 1);
                     self.region(bx, y, vw, rh, Action::RecordSearchKey);
-                }
-                RowDef::Hero(glyph, badge_rgb, title, subtitle) => {
-                    let cx = x0 + cw * 0.5;
-                    let isz = 44.0 * d;
-                    let iy = y + 14.0 * d;
-                    self.rect(c, cx - isz * 0.5, iy, isz, isz, 12.0 * d, col(*badge_rgb, 255));
-                    self.glyph_icon(c, glyph, cx, iy + isz * 0.5, 22.0, [255, 255, 255]);
-                    self.text(c, title, cx, iy + isz + 8.0 * d, 14.5, 700, look.fg, 0.98, 1);
-                    self.text(c, subtitle, cx, iy + isz + 28.0 * d, 11.5, 400, look.fg, 0.62, 1);
-                }
-                RowDef::Value(label, val) => {
-                    self.text(c, label, lx, y + (rh - 17.0 * d) / 2.0, 13.5, 400, look.fg, 0.95, 0);
-                    self.text(c, val, rx, y + (rh - 17.0 * d) / 2.0, 12.5, 500, look.fg, 0.62, 2);
-                }
-                RowDef::Note(note) => {
-                    self.text(c, note, lx, y + (rh - 15.0 * d) / 2.0, 11.2, 400, look.fg, 0.56, 0);
-                }
-                RowDef::LiquidPreview(style, tint_pct) => {
-                    self.text(c, "Liquid Glass", lx, y + 12.0 * d, 13.5, 600, look.fg, 0.96, 0);
-                    let desc = match style {
-                        1 => prefs::tr("Tinted frosted glass"),
-                        2 => prefs::tr("Golden Gate custom tint"),
-                        _ => prefs::tr("Clear optical refraction"),
-                    };
-                    self.text(c, desc, lx, y + 32.0 * d, 11.5, 400, look.fg, 0.58, 0);
-                    let (pw, ph) = (256.0 * d, 152.0 * d);
-                    let px = rx - pw;
-                    let py = y + (rh - ph) * 0.5;
-                    let (uw, uh) = (pw.round() as u32, ph.round() as u32);
-                    let dk = look.dark;
-                    let st = *style;
-                    let tp = *tint_pct;
-                    if let Some(sf) = self.thumb_surface(format!("lgcard|{st}|{tp}|{dk}|{uw}x{uh}"), uw, uh, || {
-                        nacre_core::preview::liquid_glass_card(st, tp, dk, uw, uh)
-                    }) {
-                        self.sprite(c, &sf, px, py, pw, ph);
-                    }
-                    let ink = if look.dark { [255, 255, 255] } else { [20, 20, 24] };
-                    self.glyph_icon(c, "\u{E72D}", px + 22.0 * d, py + 24.0 * d, 11.5, ink);
-                    self.text(c, "\u{2022}\u{2022}\u{2022}", px + 56.0 * d, py + 15.0 * d, 11.0, 700, ink, 0.85, 1);
-                    self.glyph_icon(c, "\u{E8C8}", px + 102.0 * d, py + 24.0 * d, 11.0, ink);
-                    self.glyph_icon(c, "\u{E721}", px + 136.0 * d, py + 24.0 * d, 10.5, ink);
-                    self.text(c, prefs::tr("Search"), px + 150.0 * d, py + 16.0 * d, 11.5, 500, ink, 0.65, 0);
-                    self.text(c, "Golden Gate Bridge", px + 14.0 * d, py + ph - 24.0 * d, 12.5, 700, ink, 0.90, 0);
                 }
             }
             y += rh;
@@ -1366,57 +1254,18 @@ impl Win {
                     ));
                 }
                 theme.push(RowDef::Toggle(prefs::tr("Icon pack (iconpack folder)"), s.icon_pack, Action::IconPack));
-                if s.icon_pack {
-                    theme.push(RowDef::Seg(
-                        prefs::tr("Icon pack style"),
-                        vec![
-                            (prefs::tr("Automatic"), Action::IconPackSet(0)),
-                            ("Tahoe", Action::IconPackSet(1)),
-                            ("Sequoia", Action::IconPackSet(2)),
-                        ],
-                        s.icon_pack_set.min(2) as usize,
-                    ));
-                }
                 let scale_idx = match s.ui_scale {
                     0..=112 => 0,
                     113..=137 => 1,
                     _ => 2,
                 };
                 let mut glass_rows = vec![
-                    RowDef::Toggle(prefs::tr("Real Liquid Glass"), s.refraction, Action::Refraction),
-                    RowDef::Note(prefs::tr(if s.refraction {
-                        "WacOS Liquid Glass active: live Snell edge refraction, Clear/Tinted/Golden Gate styling."
-                    } else {
-                        "Standard mode active: uses BreezeOS optical glass."
-                    })),
-                ];
-                if s.refraction {
-                    glass_rows.push(RowDef::LiquidPreview(s.liquid_style, s.liquid_tint));
-                    glass_rows.push(RowDef::Thumbs(
-                        prefs::tr("Liquid Glass style"),
-                        vec![
-                            (prefs::tr("Clear"), Thumb::LiquidMat(1), Action::LiquidStyle(0)),
-                            (prefs::tr("Tinted"), Thumb::LiquidMat(2), Action::LiquidStyle(1)),
-                            ("Golden Gate", Thumb::LiquidMat(0), Action::LiquidStyle(2)),
-                        ],
-                        s.liquid_style.min(2) as usize,
-                    ));
-                    if s.liquid_style == 2 {
-                        glass_rows.push(RowDef::Slider(prefs::tr("Glass tint"), s.liquid_tint, 31));
-                    }
-                    glass_rows.push(RowDef::Slider(prefs::tr("Edge refraction"), s.liquid_refract, 32));
-                    glass_rows.push(RowDef::Pick(
-                        prefs::tr("If glass looks frosted or static, rebuild GPU brushes"),
-                        prefs::tr("Restart Liquid Glass").to_string(),
-                        Action::RestartGlass,
-                    ));
-                }
-                glass_rows.extend([
                     RowDef::Seg(prefs::tr("Material"), mat_opts(true), mat_idx(s.dock_material)),
                     RowDef::Seg(prefs::tr("Breeze Notch material"), mat_opts(false), mat_idx(s.notch_material)),
                     RowDef::Slider(prefs::tr("Blur level"), s.blur, 0),
                     RowDef::Slider(prefs::tr("Transparency"), s.transparency, 1),
-                ]);
+                    RowDef::Toggle(prefs::tr("Real Liquid Glass"), s.refraction, Action::Refraction),
+                ];
                 {
                     let c = sys::conditions();
                     if !c.transparency {
@@ -1582,142 +1431,6 @@ impl Win {
                 }
                 groups
             }
-            11 => {
-                // Energy / Battery page (WacOS Energia / Bateria, 100% functional)
-                let bat = nacre_platform::power::battery_status();
-                let mode = nacre_platform::power::power_mode();
-                let disp_m = nacre_platform::power::display_off_minutes();
-                let sleep_m = nacre_platform::power::sleep_minutes();
-                let fmt_mins = |m: u32| -> String {
-                    match m {
-                        0 => prefs::tr("Never").to_string(),
-                        60 => prefs::tr("1 hour").to_string(),
-                        n => format!("{n} {}", prefs::tr("min")),
-                    }
-                };
-                let mut top = Vec::new();
-                if let Some((pct, charging)) = bat {
-                    let state = if charging { prefs::tr("Charging") } else { prefs::tr("On Battery") };
-                    top.push(RowDef::Value(prefs::tr("Battery Level"), format!("{pct}% \u{00B7} {state}")));
-                } else {
-                    top.push(RowDef::Value(prefs::tr("Power Source"), prefs::tr("AC Power").to_string()));
-                }
-                top.push(RowDef::Seg(
-                    prefs::tr("Energy Mode"),
-                    vec![
-                        (prefs::tr("Low Power"), Action::PowerMode(0)),
-                        (prefs::tr("Balanced"), Action::PowerMode(1)),
-                        (prefs::tr("High Performance"), Action::PowerMode(2)),
-                    ],
-                    mode.min(2) as usize,
-                ));
-                vec![
-                    (None, top),
-                    (
-                        Some(prefs::tr("Display & Sleep")),
-                        vec![
-                            RowDef::Pick(prefs::tr("Turn display off when inactive"), fmt_mins(disp_m), Action::DisplayOffCycle),
-                            RowDef::Pick(prefs::tr("Put computer to sleep when inactive"), fmt_mins(sleep_m), Action::SleepOffCycle),
-                        ],
-                    ),
-                    (
-                        Some(prefs::tr("Efficiency & Gaming")),
-                        vec![
-                            RowDef::Toggle(prefs::tr("App Nap"), s.app_nap, Action::AppNap),
-                            RowDef::Note(prefs::tr("Apps with all windows hidden or minimized for 30s enter Windows EcoQoS to save CPU.")),
-                            RowDef::Toggle(prefs::tr("Game Mode"), s.game_mode, Action::GameMode),
-                            RowDef::Note(prefs::tr("Automatically pauses heavy glass refraction and hot corners while a fullscreen game is active.")),
-                            RowDef::Pick(prefs::tr("Windows Power & Sleep"), prefs::tr("Power Options…").to_string(), Action::PowerSettingsUri),
-                        ],
-                    ),
-                ]
-            }
-            12 => {
-                // Screen Saver page (WacOS Protetor de Tela)
-                let savers = nacre_platform::power::OS_SAVERS;
-                let idx = (s.saver_kind as usize).min(savers.len() - 1);
-                let cur_name = prefs::tr(savers[idx].0).to_string();
-                let cur_mins = match s.saver_mins {
-                    0 => prefs::tr("Never").to_string(),
-                    60 => prefs::tr("1 hour").to_string(),
-                    n => format!("{n} {}", prefs::tr("min")),
-                };
-                vec![
-                    (
-                        None,
-                        vec![RowDef::Hero(
-                            "\u{E8B9}",
-                            [50, 173, 230],
-                            prefs::tr("Screen Saver"),
-                            prefs::tr("Ambient motion visuals and clock when your PC is idle."),
-                        )],
-                    ),
-                    (
-                        None,
-                        vec![
-                            RowDef::Pick(prefs::tr("Screen Saver"), cur_name, Action::SaverKindCycle),
-                            RowDef::Pick(prefs::tr("Start screen saver when inactive"), cur_mins, Action::SaverMinsCycle),
-                            RowDef::Toggle(prefs::tr("Show with clock"), s.saver_clock, Action::SaverClock),
-                            RowDef::Toggle(prefs::tr("Require password after screen saver begins"), s.lock_after_saver, Action::SaverLock),
-                            RowDef::Pick(prefs::tr("Test current screen saver"), prefs::tr("Preview").to_string(), Action::SaverPreview),
-                        ],
-                    ),
-                ]
-            }
-            13 => {
-                // Touch ID & Password page (WacOS Touch ID e Senha)
-                let h = nacre_platform::power::hello_status();
-                let bio_txt = if h.winbio_available {
-                    prefs::tr("Ready (Windows Hello)").to_string()
-                } else {
-                    prefs::tr("Configure in Windows Hello").to_string()
-                };
-                let pin_txt = if h.pin_configured {
-                    prefs::tr("Enabled").to_string()
-                } else {
-                    prefs::tr("Not set").to_string()
-                };
-                vec![
-                    (
-                        None,
-                        vec![RowDef::Hero(
-                            "\u{E928}",
-                            [255, 45, 85],
-                            prefs::tr("Touch ID & Password"),
-                            prefs::tr("Fingerprint, face recognition, PIN, and sign-in security."),
-                        )],
-                    ),
-                    (
-                        Some(prefs::tr("Status & Lock Policy")),
-                        vec![
-                            RowDef::Value(prefs::tr("Signed-in Account"), format!("{} ({})", h.full_name, h.account_name)),
-                            RowDef::Value(prefs::tr("Touch ID / Biometrics"), bio_txt),
-                            RowDef::Value(prefs::tr("Windows Hello PIN"), pin_txt),
-                            RowDef::Toggle(
-                                prefs::tr("Require password after sleep or screen saver"),
-                                h.require_lock_on_wake,
-                                Action::HelloLockWake,
-                            ),
-                        ],
-                    ),
-                    (
-                        Some(prefs::tr("Enrollment & Actions")),
-                        vec![
-                            RowDef::Pick(prefs::tr("Set up Touch ID (Fingerprint)"), prefs::tr("Configure…").to_string(), Action::HelloUri(1)),
-                            RowDef::Pick(prefs::tr("Set up Face Recognition"), prefs::tr("Configure…").to_string(), Action::HelloUri(2)),
-                            RowDef::Pick(prefs::tr("Sign-in Options & Password"), prefs::tr("Open…").to_string(), Action::HelloUri(0)),
-                            RowDef::Pick(prefs::tr("Lock this computer immediately"), prefs::tr("Lock Now").to_string(), Action::LockNow),
-                        ],
-                    ),
-                ]
-            }
-            14 => vec![(
-                Some(prefs::tr("Companion Applications")),
-                vec![
-                    RowDef::Pick(prefs::tr("Notes"), prefs::tr("Open").to_string(), Action::OpenNotes),
-                    RowDef::Pick(prefs::tr("Activity Monitor"), prefs::tr("Open").to_string(), Action::OpenActivityMonitor),
-                ],
-            )],
             _ => vec![(
                 None,
                 vec![
@@ -1753,39 +1466,41 @@ impl Win {
         self.glyph_icon(c, "\u{E711}", bx + bs / 2.0, by + bs / 2.0, 11.0, look.fg);
         self.region_fixed(bx, by, bs, bs, Action::Close);
 
-        let (fx, fy, fw, fh) = (14.0 * d, 46.0 * d, (SIDEBAR_W - 28.0) * d, 28.0 * d);
-        self.rect(c, fx, fy, fw, fh, 8.0 * d, col(look.fg, if self.search_focus { 36 } else { 20 }));
-        self.glyph_icon(c, "\u{E721}", fx + 14.0 * d, fy + fh / 2.0, 11.0, look.fg);
+        let (fx, fy, fw, fh) = (16.0 * d, 48.0 * d, (SIDEBAR_W - 32.0) * d, 30.0 * d);
+        self.rect(c, fx, fy, fw, fh, 9.0 * d, col(look.fg, if self.search_focus { 36 } else { 22 }));
+        self.glyph_icon(c, "\u{E721}", fx + 15.0 * d, fy + fh / 2.0, 11.0, look.fg);
         let (shown, op) = if self.search.is_empty() && !self.search_focus {
             (prefs::tr("Search").to_string(), 0.45)
         } else {
             (format!("{}{}", self.search, if self.search_focus { "|" } else { "" }), 0.95)
         };
-        self.text(c, &shown, fx + 28.0 * d, fy + (fh - 16.0 * d) / 2.0, 12.5, 400, look.fg, op, 0);
+        self.text(c, &shown, fx + 29.0 * d, fy + (fh - 17.0 * d) / 2.0, 13.0, 400, look.fg, op, 0);
         self.region_fixed(fx, fy, fw, fh, Action::Search);
 
-        let has_bat = nacre_platform::power::battery_status().is_some();
-        let energy_label = if has_bat { prefs::tr("Battery") } else { prefs::tr("Energy") };
-        let energy_glyph = if has_bat { "\u{E83F}" } else { "\u{E945}" };
-        let pages: [(&'static str, &'static str, [u8; 3], u8, u8); 15] = [
-            (energy_label, energy_glyph, [48, 209, 88], 11, 0),
-            (prefs::tr("General"), "\u{E713}", [142, 142, 147], 0, 1),
-            (prefs::tr("Appearance"), "\u{E790}", [28, 28, 30], 4, 1),
-            (prefs::tr("Breeze Dock"), "\u{E7C4}", [10, 132, 255], 1, 1),
-            (prefs::tr("Breeze Bar"), "\u{E9E9}", [142, 142, 147], 3, 1),
-            (prefs::tr("Breeze Notch"), "\u{E7F4}", [28, 28, 30], 2, 1),
-            (prefs::tr("Screen Saver"), "\u{E8B9}", [50, 173, 230], 12, 1),
-            (prefs::tr("Breeze Scene"), "\u{E8A0}", [48, 209, 88], 5, 1),
-            (prefs::tr("Screen Corners"), "\u{E73F}", [175, 82, 222], 6, 1),
-            (prefs::tr("Breeze Start"), "\u{E8A9}", [94, 92, 230], 9, 2),
-            (prefs::tr("Breeze Apps"), "\u{E80A}", [48, 176, 199], 10, 2),
-            (prefs::tr("BreezeSearch"), "\u{E721}", [142, 142, 147], 7, 2),
-            (prefs::tr("Widgets"), "\u{E737}", [0, 122, 255], 8, 2),
-            (prefs::tr("Apps"), "\u{E71D}", [255, 149, 10], 14, 2),
-            (prefs::tr("Touch ID & Password"), "\u{E928}", [255, 45, 85], 13, 3),
+        let (px0, py0, av) = (20.0 * d, 90.0 * d, 38.0 * d);
+        self.rect(c, px0, py0, av, av, av / 2.0, crate::prefs::accent_c(255));
+        let user = user_name();
+        let initial: String = user.chars().take(1).collect::<String>().to_uppercase();
+        self.text(c, &initial, px0 + av / 2.0, py0 + (av - 20.0 * d) / 2.0, 15.0, 600, [255, 255, 255], 1.0, 1);
+        self.text(c, &user, px0 + av + 10.0 * d, py0 + 2.0 * d, 13.5, 600, look.fg, 0.95, 0);
+        self.text(c, prefs::tr("Windows Account"), px0 + av + 10.0 * d, py0 + 20.0 * d, 11.0, 400, look.fg, 0.6, 0);
+
+        let pages: [(&'static str, &'static str, [u8; 3], u8); 11] = [
+            (prefs::tr("General"), "\u{E713}", [142, 142, 147], 0),
+            (prefs::tr("Breeze Dock"), "\u{E7C4}", [10, 132, 255], 1),
+            (prefs::tr("Breeze Start"), "\u{E8A9}", [94, 92, 230], 9),
+            (prefs::tr("Breeze Apps"), "\u{E80A}", [48, 176, 199], 10),
+            (prefs::tr("Breeze Notch"), "\u{E7F4}", [58, 58, 60], 2),
+            (prefs::tr("Breeze Bar"), "\u{E700}", [90, 200, 250], 3),
+            (prefs::tr("Appearance"), "\u{E790}", [88, 86, 214], 4),
+            (prefs::tr("Breeze Scene"), "\u{E8A0}", [48, 209, 88], 5),
+            (prefs::tr("Screen Corners"), "\u{E73F}", [175, 82, 222], 6),
+            (prefs::tr("BreezeSearch"), "\u{E721}", [255, 149, 10], 7),
+            (prefs::tr("Widgets"), "\u{E737}", [0, 122, 255], 8),
         ];
+        let mut sy = 140.0 * d;
         self.side.clear();
-        let (view_top, view_bot) = (82.0 * d, (H - 14.0) * d);
+        let (view_top, view_bot) = (134.0 * d, (H - 96.0) * d);
         let side_body = match (self.comp.CreateContainerVisual(), self.comp.CreateContainerVisual()) {
             (Ok(v), Ok(b)) => {
                 let _ = v.SetOffset(Vector3 { X: 0.0, Y: view_top, Z: 0.0 });
@@ -1801,40 +1516,12 @@ impl Win {
             _ => c.clone(),
         };
         let parent = &side_body;
-        let mut sy = 86.0 * d;
-        // WacOS Account header at top of scrollable sidebar (clicking opens Touch ID & Password)
-        if self.search.trim().is_empty() {
-            let (ax, aw, ah) = (12.0 * d, (SIDEBAR_W - 24.0) * d, 48.0 * d);
-            let av = 34.0 * d;
-            self.rect(parent, ax + 6.0 * d, sy + (ah - av) * 0.5, av, av, av * 0.5, crate::prefs::accent_c(255));
-            let user = user_name();
-            let initial: String = user.chars().take(1).collect::<String>().to_uppercase();
-            self.text(parent, &initial, ax + 6.0 * d + av * 0.5, sy + (ah - 18.0 * d) * 0.5, 14.0, 600, [255, 255, 255], 1.0, 1);
-            self.text(parent, &user, ax + 48.0 * d, sy + 7.0 * d, 13.0, 600, look.fg, 0.96, 0);
-            self.text(parent, prefs::tr("Windows Account"), ax + 48.0 * d, sy + 24.0 * d, 11.0, 400, look.fg, 0.58, 0);
-            let vis_top = (sy - self.side_scroll).max(view_top);
-            let vis_bot = (sy - self.side_scroll + ah).min(view_bot);
-            if vis_bot > vis_top {
-                self.region_fixed(ax, vis_top, aw, vis_bot - vis_top, Action::Tab(13));
-            }
-            sy += ah + 10.0 * d;
-        }
-        let mut last_group: Option<u8> = None;
-        let searching = !self.search.trim().is_empty();
-        for (name, glyph, color, idx, grp) in pages {
+        for (name, glyph, color, idx) in pages {
             if !self.page_matches(idx, name) {
                 continue;
             }
-            if !searching {
-                if let Some(prev) = last_group {
-                    if prev != grp {
-                        sy += SIDE_GAP * d;
-                    }
-                }
-                last_group = Some(grp);
-            }
             let sel = idx == self.tab;
-            let (rx, rw, rh) = (13.0 * d, (SIDEBAR_W - 24.0) * d, 32.0 * d);
+            let (rx, rw, rh) = (16.0 * d, (SIDEBAR_W - 32.0) * d, 36.0 * d);
             let Ok(ic) = self.comp.CreateContainerVisual() else { continue };
             let _ = parent.Children().and_then(|k| k.InsertAtTop(&ic));
             if self.side_hover == Some(idx) {
@@ -1842,23 +1529,21 @@ impl Win {
                 let _ = ic.SetScale(Vector3 { X: crate::motion::HOVER_ROW, Y: crate::motion::HOVER_ROW, Z: 1.0 });
             }
             self.side.push((idx, (rx, sy, rw, rh), ic.clone()));
-            let c_row = &ic;
+            let c = &ic;
             if sel {
-                self.rect(c_row, rx, sy, rw, rh, 8.5 * d, crate::prefs::accent_c(238));
+                self.rect(c, rx, sy, rw, rh, 10.0 * d, crate::prefs::accent_c(235));
             }
-            let tsz = 20.0 * d;
-            let ty = sy + (rh - tsz) * 0.5;
-            self.rect(c_row, rx + 7.0 * d, ty, tsz, tsz, 5.5 * d, col(color, 255));
-            self.glyph_icon(c_row, glyph, rx + 7.0 * d + tsz * 0.5, ty + tsz * 0.5, 11.5, [255, 255, 255]);
-            self.text(c_row, name, rx + 35.0 * d, sy + (rh - 16.0 * d) * 0.5, 13.0, if sel { 600 } else { 400 }, if sel { [255, 255, 255] } else { look.fg }, 1.0, 0);
+            self.rect(c, rx + 8.0 * d, sy + 6.0 * d, 24.0 * d, 24.0 * d, 7.0 * d, col(color, 255));
+            self.glyph_icon(c, glyph, rx + 20.0 * d, sy + 18.0 * d, 13.0, [255, 255, 255]);
+            self.text(c, name, rx + 42.0 * d, sy + (rh - 17.0 * d) / 2.0, 13.5, if sel { 600 } else { 400 }, if sel { [255, 255, 255] } else { look.fg }, 1.0, 0);
             let vis_top = (sy - self.side_scroll).max(view_top);
             let vis_bot = (sy - self.side_scroll + rh).min(view_bot);
             if vis_bot > vis_top {
                 self.region_fixed(rx, vis_top, rw, vis_bot - vis_top, Action::Tab(idx));
             }
-            sy += 34.0 * d;
+            sy += 40.0 * d;
         }
-        let side_max = (sy + 6.0 * d - view_bot).max(0.0);
+        let side_max = (sy - 4.0 * d - view_bot).max(0.0);
         self.side_view = (view_top, side_max);
         if self.side_scroll > side_max {
             self.side_scroll = side_max;
@@ -1870,13 +1555,20 @@ impl Win {
             let th = (track_h * (view_bot - view_top) / content).max(28.0 * d);
             let ty = track_top + (track_h - th) * (self.side_scroll / side_max);
             let bw = if self.side_drag.is_some() { 7.0 * d } else { 5.0 * d };
-            let bx = (SIDEBAR_W - SIDE_INSET - 4.0) * d - bw;
+            let bx = (SIDEBAR_W - SIDE_INSET - 5.0) * d - bw;
             self.rect(c, bx, ty, bw, th, bw / 2.0, col(look.fg, if self.side_drag.is_some() { 110 } else { 70 }));
             self.side_bar = Some(((bx - 6.0 * d, track_top, bw + 12.0 * d, track_h), th));
         }
+        let (kx, kw) = (20.0 * d, (SIDEBAR_W - 40.0) * d);
+        let ky = (H - 84.0) * d;
+        self.text(c, prefs::tr("Built by BreezeOS"), kx + kw / 2.0, ky, 11.0, 500, look.fg, 0.55, 1);
+        let (kby, kbh) = (ky + 22.0 * d, 32.0 * d);
+        self.rect(c, kx, kby, kw, kbh, kbh / 2.0, col([255, 159, 10], 255));
+        self.text(c, prefs::tr("Buy me a coffee"), kx + kw / 2.0, kby + (kbh - 17.0 * d) / 2.0, 13.0, 600, [255, 255, 255], 1.0, 1);
+        self.region_fixed(kx, kby, kw, kbh, Action::Donate);
 
-        let (bx, by, bw, bh) = (CONTENT_X * d, 12.0 * d, 60.0 * d, 28.0 * d);
-        self.rect(c, bx, by, bw, bh, 14.0 * d, col(look.fg, 22));
+        let (bx, by, bw, bh) = (CONTENT_X * d, 11.0 * d, 64.0 * d, 28.0 * d);
+        self.rect(c, bx, by, bw, bh, 14.0 * d, col(look.fg, 24));
         let (can_back, can_fwd) = (self.hpos > 0, self.hpos + 1 < self.history.len());
         let dim = |on: bool| if on { look.fg } else if look.dark { [110, 110, 116] } else { [170, 170, 176] };
         self.glyph_icon(c, "\u{E76B}", bx + bw * 0.27, by + bh / 2.0, 11.0, dim(can_back));
@@ -1885,7 +1577,7 @@ impl Win {
         self.region_fixed(bx, by, bw / 2.0, bh, Action::Back);
         self.region_fixed(bx + bw / 2.0, by, bw / 2.0, bh, Action::Forward);
         let title = pages.iter().find(|p| p.3 == self.tab).map(|p| p.0).unwrap_or("");
-        self.text(c, title, bx + bw + 12.0 * d, by + (bh - 19.0 * d) / 2.0, 15.5, 700, look.fg, 1.0, 0);
+        self.text(c, title, bx + bw + 12.0 * d, by + (bh - 19.0 * d) / 2.0, 15.0, 700, look.fg, 1.0, 0);
 
         let view = match (self.comp.CreateContainerVisual(), self.comp.CreateContainerVisual()) {
             (Ok(v), Ok(b)) => Some((v, b)),
@@ -2054,8 +1746,6 @@ impl Win {
                 28 => s.apps_speed = v.clamp(50, 150),
                 29 => s.apps_icon_size = v.clamp(52, 92),
                 30 => s.apps_dim = v.clamp(15, 85),
-                31 => s.liquid_tint = v.min(100),
-                32 => s.liquid_refract = v.min(100),
                 _ => s.dock_margin = v,
             }
         });
@@ -2178,7 +1868,7 @@ unsafe extern "system" fn proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> 
                 hit_opt => {
                     if is_touch {
                         let d = w.dpi;
-                        if x < SIDEBAR_W * d && y >= w.side_view.0 && y <= (H - 14.0) * d {
+                        if x < SIDEBAR_W * d && y >= w.side_view.0 && y <= (H - 96.0) * d {
                             w.touch_scroll.begin(x, y, w.side_scroll, 0, now_ms);
                             return true;
                         } else if x >= SIDEBAR_W * d && y >= VIEW_TOP * d {
@@ -2233,7 +1923,7 @@ unsafe extern "system" fn proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> 
                 let mut t = TRACKMOUSEEVENT { cbSize: std::mem::size_of::<TRACKMOUSEEVENT>() as u32, dwFlags: TME_LEAVE, hwndTrack: hwnd, dwHoverTime: 0 };
                 let _ = TrackMouseEvent(&mut t);
                 let (top, s) = (w.side_view.0, w.side_scroll);
-                let hit = if y < top || y > (H - 14.0) * w.dpi { None } else { w.side.iter().find(|(_, r, _)| x >= r.0 && x < r.0 + r.2 && y + s >= r.1 && y + s < r.1 + r.3).map(|e| e.0) };
+                let hit = if y < top || y > (H - 96.0) * w.dpi { None } else { w.side.iter().find(|(_, r, _)| x >= r.0 && x < r.0 + r.2 && y + s >= r.1 && y + s < r.1 + r.3).map(|e| e.0) };
                 w.hover_side(hit);
             });
             LRESULT(0)
@@ -2296,7 +1986,7 @@ unsafe extern "system" fn proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> 
                         w.search_focus = false;
                     }
                     0x0D => {
-                        if let Some(t) = [11u8, 0, 4, 1, 3, 2, 12, 5, 6, 9, 10, 7, 8, 14, 13].into_iter().find(|i| w.page_matches(*i, "")) {
+                        if let Some(t) = [0u8, 1, 9, 10, 2, 3, 4, 5, 6, 7, 8].into_iter().find(|i| w.page_matches(*i, "")) {
                             w.go(t, true);
                             return;
                         }
@@ -2606,92 +2296,6 @@ unsafe extern "system" fn proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> 
                 Some(Action::Autostart) => prefs::update(|s| s.autostart = !s.autostart),
                 Some(Action::Material(true, m)) => prefs::update(|s| s.dock_material = m),
                 Some(Action::Material(false, m)) => prefs::update(|s| s.notch_material = m),
-                Some(Action::LiquidStyle(st)) => prefs::update(|s| s.liquid_style = st.min(2)),
-                Some(Action::RestartGlass) => {
-                    prefs::broadcast();
-                    with_win(|w| {
-                        w.thumbs.clear();
-                        w.render();
-                    });
-                }
-                Some(Action::IconPackSet(set)) => {
-                    prefs::update(|s| s.icon_pack_set = set.min(2));
-                    let s = prefs::get();
-                    let tahoe = match s.icon_pack_set {
-                        1 => true,
-                        2 => false,
-                        _ => s.refraction,
-                    };
-                    nacre_platform::iconpack::configure_pack(&crate::paths::config_dir().join("iconpack"), s.icon_pack, tahoe);
-                    prefs::broadcast();
-                }
-                Some(Action::PowerMode(m)) => {
-                    let _ = nacre_platform::power::set_power_mode(m.min(2));
-                    with_win(|w| w.render());
-                }
-                Some(Action::DisplayOffCycle) => {
-                    let cur = nacre_platform::power::display_off_minutes();
-                    let idx = nacre_platform::power::timeout_index(cur);
-                    let next = nacre_platform::power::TIMEOUT_MINUTES[(idx + 1) % nacre_platform::power::TIMEOUT_MINUTES.len()];
-                    let _ = nacre_platform::power::set_display_off_minutes(next);
-                    with_win(|w| w.render());
-                }
-                Some(Action::SleepOffCycle) => {
-                    let cur = nacre_platform::power::sleep_minutes();
-                    let idx = nacre_platform::power::timeout_index(cur);
-                    let next = nacre_platform::power::TIMEOUT_MINUTES[(idx + 1) % nacre_platform::power::TIMEOUT_MINUTES.len()];
-                    let _ = nacre_platform::power::set_sleep_minutes(next);
-                    with_win(|w| w.render());
-                }
-                Some(Action::AppNap) => {
-                    prefs::update(|s| s.app_nap = !s.app_nap);
-                    nacre_platform::power::tick_app_nap(prefs::get().app_nap);
-                }
-                Some(Action::GameMode) => prefs::update(|s| s.game_mode = !s.game_mode),
-                Some(Action::PowerSettingsUri) => nacre_platform::launch::open("ms-settings:powersleep"),
-                Some(Action::SaverKindCycle) => {
-                    prefs::update(|s| {
-                        s.saver_kind = ((s.saver_kind as usize + 1) % nacre_platform::power::OS_SAVERS.len()) as u8;
-                    });
-                    let s = prefs::get();
-                    nacre_platform::power::sync_os_screensaver(s.saver_kind, s.saver_mins, s.lock_after_saver);
-                }
-                Some(Action::SaverMinsCycle) => {
-                    prefs::update(|s| {
-                        let idx = nacre_platform::power::timeout_index(s.saver_mins as u32);
-                        s.saver_mins = nacre_platform::power::TIMEOUT_MINUTES[(idx + 1) % nacre_platform::power::TIMEOUT_MINUTES.len()] as u8;
-                    });
-                    let s = prefs::get();
-                    nacre_platform::power::sync_os_screensaver(s.saver_kind, s.saver_mins, s.lock_after_saver);
-                }
-                Some(Action::SaverClock) => prefs::update(|s| s.saver_clock = !s.saver_clock),
-                Some(Action::SaverLock) => {
-                    prefs::update(|s| s.lock_after_saver = !s.lock_after_saver);
-                    let s = prefs::get();
-                    nacre_platform::power::sync_os_screensaver(s.saver_kind, s.saver_mins, s.lock_after_saver);
-                }
-                Some(Action::SaverPreview) => {
-                    if let Some(comp) = with_win(|w| w.comp.clone()) {
-                        crate::screensaver::preview(&comp);
-                    }
-                }
-                Some(Action::HelloLockWake) => {
-                    let cur = nacre_platform::power::hello_status().require_lock_on_wake;
-                    nacre_platform::power::set_require_lock_on_wake(!cur);
-                    prefs::update(|s| s.lock_after_saver = !cur);
-                    with_win(|w| w.render());
-                }
-                Some(Action::HelloUri(k)) => {
-                    let uri = match k {
-                        1 => "ms-settings:signinoptions-launchfingerprintenrollment",
-                        2 => "ms-settings:signinoptions-launchfaceenrollment",
-                        _ => "ms-settings:signinoptions",
-                    };
-                    nacre_platform::launch::open(uri);
-                }
-                Some(Action::LockNow) => nacre_platform::power::lock_workstation(),
-                Some(Action::OpenNotes) => crate::builtin_apps::open_notes(),
-                Some(Action::OpenActivityMonitor) => crate::builtin_apps::open_activity_monitor(),
                 Some(Action::Tab(t)) => {
                     with_win(|w| w.go(t, true));
                 }

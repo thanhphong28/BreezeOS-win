@@ -1,4 +1,3 @@
-pub mod activity;
 pub mod agenda;
 pub mod apps;
 pub mod audio;
@@ -29,7 +28,6 @@ pub mod media_fake;
 pub mod log;
 pub mod osd;
 pub mod pick;
-pub mod power;
 pub mod privacy;
 pub mod process;
 pub mod quickops;

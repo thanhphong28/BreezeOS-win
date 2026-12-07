@@ -113,18 +113,7 @@ fn c(a: [u8; 4]) -> Color {
 }
 
 pub fn apply(base: GlassParams, l: &Look) -> GlassParams {
-    GlassParams {
-        blur_sigma: l.blur_sigma,
-        saturation: l.saturation,
-        tint: c(l.tint),
-        rim: c(l.rim),
-        solid: c(l.solid),
-        highlight: l.highlight,
-        liquify: l.liquify,
-        wacos_liquid: l.wacos_liquid,
-        refract_strength: l.refract_strength,
-        ..base
-    }
+    GlassParams { blur_sigma: l.blur_sigma, saturation: l.saturation, tint: c(l.tint), rim: c(l.rim), solid: c(l.solid), highlight: l.highlight, liquify: l.liquify, ..base }
 }
 
 pub fn ui_scale() -> f32 {

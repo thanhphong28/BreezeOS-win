@@ -1061,7 +1061,6 @@ impl Notch {
         let now = self.now_ms();
         let mut changed = false;
         while let Ok(item) = w.items.try_recv() {
-            crate::notification_center::record(&item);
             if !s.win_notifications || self.off || !s.notch_enabled {
                 continue;
             }
