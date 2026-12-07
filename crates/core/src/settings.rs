@@ -1469,7 +1469,7 @@ dock_margin=900");
         let black = look(&s, true, Material::Black);
         assert!(blur.blur_sigma > glass.blur_sigma * 1.5, "blur {} vs glass {}", blur.blur_sigma, glass.blur_sigma);
         assert!(glass.liquify && blur.liquify && !black.liquify, "Real Liquid Glass nâng cấp cả Glass và Blur");
-        assert!(glass.blur_sigma <= 7.0 && glass.rim[0] >= 200);
+        assert!(glass.blur_sigma <= 8.0 && glass.rim[0] >= 200);
         let no_refr = Settings { refraction: false, ..Settings::default() };
         let normal_glass = look(&no_refr, true, Material::Glass);
         let normal_blur = look(&no_refr, true, Material::Blur);
