@@ -1,8 +1,10 @@
 use std::path::Path;
 use std::time::{Duration, Instant};
 use windows::Foundation::Uri;
-use windows::Storage::Streams::DataReader;
-use windows::Web::Http::HttpClient;
+use windows::Security::Cryptography::Certificates::ChainValidationResult;
+use windows::Storage::Streams::{DataReader, UnicodeEncoding};
+use windows::Web::Http::Filters::HttpBaseProtocolFilter;
+use windows::Web::Http::{HttpClient, HttpMethod, HttpRequestMessage, HttpStringContent};
 use windows_core::HSTRING;
 
 pub fn finish(status: impl Fn() -> Option<i32>, cancel: impl Fn(), limit: Duration) -> bool {
@@ -41,6 +43,66 @@ pub fn http_get(url: &str, limit: Duration) -> Option<(i32, String)> {
 pub fn http_get_accept(url: &str, accept: Option<&str>, limit: Duration) -> Option<(i32, String)> {
     let client = client(accept)?;
     let op = client.GetAsync(&Uri::CreateUri(&HSTRING::from(url)).ok()?).ok()?;
+    if !finish(|| op.Status().ok().map(|s| s.0), || drop(op.Cancel()), limit) {
+        return None;
+    }
+    let resp = op.GetResults().ok()?;
+    let status = resp.StatusCode().ok()?.0;
+    let read = resp.Content().ok()?.ReadAsStringAsync().ok()?;
+    if !finish(|| read.Status().ok().map(|s| s.0), || drop(read.Cancel()), limit) {
+        return None;
+    }
+    Some((status, read.GetResults().ok()?.to_string()))
+}
+
+/// Sends an HTTP GET or POST request with custom headers and optional JSON body.
+/// Only allows self-signed certificates when `allow_localhost_tls` is true and the URL
+/// targets loopback (`https://127.0.0.1:`), used exclusively for Antigravity's local daemon.
+pub fn http_request(
+    method: &str,
+    url: &str,
+    headers: &[(&str, &str)],
+    json_body: Option<&str>,
+    allow_localhost_tls: bool,
+    limit: Duration,
+) -> Option<(i32, String)> {
+    let client = if allow_localhost_tls && url.starts_with("https://127.0.0.1:") {
+        let filter = HttpBaseProtocolFilter::new().ok()?;
+        if let Ok(errs) = filter.IgnorableServerCertificateErrors() {
+            let _ = errs.Append(ChainValidationResult::Untrusted);
+            let _ = errs.Append(ChainValidationResult::InvalidName);
+            let _ = errs.Append(ChainValidationResult::Expired);
+        }
+        HttpClient::Create(&filter).ok()?
+    } else {
+        HttpClient::new().ok()?
+    };
+    let uri = Uri::CreateUri(&HSTRING::from(url)).ok()?;
+    let http_method = if method.eq_ignore_ascii_case("POST") {
+        HttpMethod::Post().ok()?
+    } else {
+        HttpMethod::Get().ok()?
+    };
+    let req = HttpRequestMessage::Create(&http_method, &uri).ok()?;
+    if let Ok(h) = req.Headers() {
+        let _ = h.TryAppendWithoutValidation(
+            &HSTRING::from("User-Agent"),
+            &HSTRING::from(concat!("BreezeOS/", env!("CARGO_PKG_VERSION"))),
+        );
+        for &(k, v) in headers {
+            let _ = h.TryAppendWithoutValidation(&HSTRING::from(k), &HSTRING::from(v));
+        }
+    }
+    if let Some(body) = json_body {
+        let content = HttpStringContent::CreateFromStringWithEncodingAndMediaType(
+            &HSTRING::from(body),
+            UnicodeEncoding::Utf8,
+            &HSTRING::from("application/json"),
+        )
+        .ok()?;
+        req.SetContent(&content).ok()?;
+    }
+    let op = client.SendRequestAsync(&req).ok()?;
     if !finish(|| op.Status().ok().map(|s| s.0), || drop(op.Cancel()), limit) {
         return None;
     }

@@ -12,7 +12,7 @@ use windows::core::w;
 use windows::Foundation::TimeSpan;
 use windows::UI::Composition::{
     AnimationDelayBehavior, CompositionBitmapInterpolationMode, CompositionDrawingSurface, CompositionEasingFunction, CompositionObject,
-    CompositionStretch, Compositor, ContainerVisual, SpriteVisual,
+    CompositionPropertySet, CompositionStretch, Compositor, ContainerVisual, SpriteVisual,
 };
 use windows::Win32::Foundation::{HINSTANCE, HWND, LPARAM, LRESULT, WPARAM};
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
@@ -148,6 +148,7 @@ struct Fx {
     current: isize,
     sprite: Option<SpriteVisual>,
     genie: Option<ContainerVisual>,
+    genie_drive: Option<CompositionPropertySet>,
     pending_restore: Option<(isize, isize)>,
     seen: HashSet<isize>,
     opened: HashSet<isize>,
@@ -237,6 +238,7 @@ pub fn init(host: &Host) -> windows_core::Result<()> {
                 current: 0,
                 sprite: None,
                 genie: None,
+                genie_drive: None,
                 pending_restore: None,
                 seen: HashSet::new(),
                 opened: HashSet::new(),
@@ -408,8 +410,15 @@ pub fn restore(target: isize, icon: (i32, i32, i32, i32), dock: isize) -> bool {
         fx.play(s.surface.clone(), icon, (x, y, w, h), Kind::Restore);
         fx.snap = Some(s);
         fx.pending_restore = Some((target, dock));
+        // Muelle settle pattern: activate the real window right as the reverse Genie reaches full
+        // size while keeping the sharp overlay up for SETTLE_MS so there is zero blank-window flash.
+        let restore_at = if genie_on() {
+            START_DELAY + Kind::Restore.ms()
+        } else {
+            START_DELAY + Kind::Restore.ms() - 30
+        };
         unsafe {
-            SetTimer(Some(fx.hwnd), T_RESTORE, START_DELAY + Kind::Restore.ms() - 30, None);
+            SetTimer(Some(fx.hwnd), T_RESTORE, restore_at, None);
         }
         true
     })
@@ -428,8 +437,8 @@ impl Kind {
     fn ms(self) -> u32 {
         let g = genie_on();
         match self {
-            Kind::Minimize => if g { 440 } else { 360 },
-            Kind::Restore => if g { 400 } else { 320 },
+            Kind::Minimize => if g { nacre_core::genie::MINIMIZE_MS } else { 360 },
+            Kind::Restore => if g { nacre_core::genie::RESTORE_MS } else { 320 },
             Kind::Close => 270,
             Kind::Open => 300,
         }
@@ -468,25 +477,36 @@ impl Fx {
         obj.StartAnimation(&HSTRING::from(prop), &a)
     }
 
-    fn cover(&self) {
+    fn cover(&self, behind_dock_area: Option<nacre_core::display::Area>) {
         let (x, y, w, h) = virtual_area(self.screen);
         let _ = self.surface.root.SetSize(Vector2 { X: w as f32, Y: h as f32 });
         let _ = self.surface.root.SetOffset(Vector3 { X: -x as f32, Y: -y as f32, Z: 0.0 });
+        let insert_after = behind_dock_area
+            .and_then(crate::dock::hwnd_on)
+            .map(|h| HWND(h as *mut _))
+            .unwrap_or(HWND_TOPMOST);
         unsafe {
-            let _ = SetWindowPos(self.hwnd, Some(HWND_TOPMOST), x, y, w, h, SWP_NOACTIVATE);
+            let _ = SetWindowPos(self.hwnd, Some(insert_after), x, y, w, h, SWP_NOACTIVATE);
         }
     }
 
     fn play(&mut self, surface: CompositionDrawingSurface, a: (i32, i32, i32, i32), b: (i32, i32, i32, i32), kind: Kind) {
         if matches!(kind, Kind::Minimize | Kind::Restore) && genie_on() {
             let (win, icon) = if kind == Kind::Restore { (b, a) } else { (a, b) };
+            let area = nacre_platform::monitors::at(icon.0 + icon.2 / 2, icon.1 + icon.3 / 2).area;
             match self.play_genie(surface, win, icon, kind == Kind::Restore) {
                 Ok(()) => {
+                    let hide_ms = if kind == Kind::Restore {
+                        START_DELAY + kind.ms() + nacre_core::genie::SETTLE_MS
+                    } else {
+                        START_DELAY + kind.ms() + 40
+                    };
                     log::line("fx", &format!("animasi {} genie ({} ms) jendela {win:?} ikon {icon:?}", if kind == Kind::Restore { "restore" } else { "minimize" }, kind.ms()));
                     unsafe {
-                        self.cover();
+                        // Muelle tuck_under: place the Genie overlay right behind the Dock glass.
+                        self.cover(Some(area));
                         let _ = ShowWindow(self.hwnd, SW_SHOWNOACTIVATE);
-                        SetTimer(Some(self.hwnd), T_HIDE, START_DELAY + kind.ms() + 80, None);
+                        SetTimer(Some(self.hwnd), T_HIDE, hide_ms, None);
                     }
                 }
                 Err(e) => log::line("fx", &format!("genie gagal: {e}")),
@@ -568,7 +588,7 @@ impl Fx {
             self.sprite = Some(sprite);
             log::line("fx", &format!("animasi {} ({ms} ms) dari {a:?} ke {b:?}", match kind { Kind::Minimize => "minimize", Kind::Restore => "restore", Kind::Close => "Close", Kind::Open => "Open" }));
             unsafe {
-                self.cover();
+                self.cover(None);
                 let _ = ShowWindow(self.hwnd, SW_SHOWNOACTIVATE);
                 SetTimer(Some(self.hwnd), T_HIDE, START_DELAY + ms + 80, None);
             }
@@ -579,73 +599,144 @@ impl Fx {
         }
     }
 
+    /// Muelle-style compositor-driven Genie effect: cuts the window surface into thin horizontal
+    /// overlapping strips driven by two shared DWM ExpressionAnimations reading a single animated
+    /// PropertySet (`bend`, `shift`), running natively at the monitor's refresh rate.
     fn play_genie(&mut self, surface: CompositionDrawingSurface, win: (i32, i32, i32, i32), icon: (i32, i32, i32, i32), reverse: bool) -> windows_core::Result<()> {
-        use nacre_core::genie::{self, Rect as GRect};
+        use nacre_core::genie::{Edges, Genie, KEYFRAMES, MAX_STRIPS, OVERLAP_ROWS, STRIP_ROWS};
         if let Some(old) = self.genie.take() {
             let _ = self.surface.root.Children()?.Remove(&old);
         }
+        self.genie_drive = None;
         if let Some(old) = self.sprite.take() {
             let _ = self.surface.root.Children()?.Remove(&old);
         }
-        let w = GRect { x: win.0 as f32, y: win.1 as f32, w: win.2.max(1) as f32, h: win.3.max(1) as f32 };
-        let ic = GRect { x: icon.0 as f32, y: icon.1 as f32, w: icon.2.max(1) as f32, h: icon.3.max(1) as f32 };
-        let n = ((w.h / 10.0) as usize).clamp(40, 72);
-        let sh = w.h / n as f32;
-        let ms = if reverse { Kind::Restore.ms() } else { Kind::Minimize.ms() };
-        let samples = ((ms / 18) as usize).clamp(18, 28);
-        let root = self.comp.CreateContainerVisual()?;
-        self.surface.root.Children()?.InsertAtTop(&root)?;
-        let linear: CompositionEasingFunction = self.comp.CreateLinearEasingFunction()?.cast()?;
-        let (dur, delay) = (span(ms), span(START_DELAY));
-        let v3 = |p: (f32, f32), z: f32| Vector3 { X: p.0, Y: p.1, Z: z };
-        for i in 0..n {
-            let s = self.comp.CreateSpriteVisual()?;
-            let b = self.comp.CreateSurfaceBrushWithSurface(&surface)?;
-            b.SetStretch(CompositionStretch::Fill)?;
-            b.SetBitmapInterpolationMode(CompositionBitmapInterpolationMode::Linear)?;
-            b.SetTransformMatrix(Matrix3x2 { M11: 1.0, M12: 0.0, M21: 0.0, M22: n as f32, M31: 0.0, M32: -(i as f32) * sh })?;
-            s.SetBrush(&b)?;
-            s.SetSize(Vector2 { X: w.w, Y: sh })?;
-            s.SetCenterPoint(Vector3 { X: 0.0, Y: 0.0, Z: 0.0 })?;
-            let (o0, s0) = genie::slice(i, n, genie::tau_at(0.0, reverse), w, ic);
-            s.SetOffset(v3(o0, 0.0))?;
-            s.SetScale(v3(s0, 1.0))?;
-            root.Children()?.InsertAtTop(&s)?;
+        let img = surface.Size()?;
+        let (img_w, img_h) = (img.Width.max(1.0), img.Height.max(1.0));
+        let window = Edges {
+            left: win.0 as f32,
+            top: win.1 as f32,
+            right: (win.0 + win.2.max(1)) as f32,
+            bottom: (win.1 + win.3.max(1)) as f32,
+        };
+        let slot = Edges {
+            left: icon.0 as f32,
+            top: icon.1 as f32,
+            right: (icon.0 + icon.2.max(1)) as f32,
+            bottom: (icon.1 + icon.3.max(1)) as f32,
+        };
+        let genie = Genie { window, slot };
+        let win_h = (window.bottom - window.top).max(1.0);
+        let count = ((win_h as u32) / STRIP_ROWS).clamp(1, MAX_STRIPS);
+        let exact = (img_h - win_h).abs() < 0.5;
+        let row_at = |idx: u32| -> f32 {
+            let r = idx as f32 * img_h / count as f32;
+            if exact { r.floor() } else { r }
+        };
 
-            let ao = self.comp.CreateVector3KeyFrameAnimation()?;
-            let asc = self.comp.CreateVector3KeyFrameAnimation()?;
-            for k in 0..samples {
-                let t = k as f32 / (samples - 1) as f32;
-                let (o, sc) = genie::slice(i, n, genie::tau_at(t, reverse), w, ic);
-                // Explicit LinearEasingFunction prevents WinRT Composition's default ease-in-out
-                // from stopping and restarting between every keyframe segment.
-                ao.InsertKeyFrameWithEasingFunction(t, v3(o, 0.0), &linear)?;
-                asc.InsertKeyFrameWithEasingFunction(t, v3(sc, 1.0), &linear)?;
-            }
-            for a in [&ao, &asc] {
-                a.SetDuration(dur)?;
-                a.SetDelayTime(delay)?;
-                a.SetDelayBehavior(AnimationDelayBehavior::SetInitialValueBeforeDelay)?;
-            }
-            let obj: CompositionObject = s.cast()?;
-            obj.StartAnimation(&HSTRING::from("Offset"), &ao)?;
-            obj.StartAnimation(&HSTRING::from("Scale"), &asc)?;
+        let root = self.comp.CreateContainerVisual()?;
+        let (vx, vy, vw, vh) = virtual_area(self.screen);
+        root.SetOffset(Vector3 { X: vx as f32, Y: vy as f32, Z: 0.0 })?;
+        root.SetSize(Vector2 { X: vw as f32, Y: vh as f32 })?;
+        // Clip cleanly at slot.bottom so strips vanish as they enter the Dock icon.
+        let clip_bottom = ((vy + vh) as f32 - slot.bottom).max(0.0);
+        let clip = self.comp.CreateInsetClipWithInsets(0.0, 0.0, 0.0, clip_bottom)?;
+        root.SetClip(&clip)?;
+        self.surface.root.Children()?.InsertAtTop(&root)?;
+
+        // Convert window/slot coordinates into root-local coordinates.
+        let lw = Edges {
+            left: window.left - vx as f32,
+            top: window.top - vy as f32,
+            right: window.right - vx as f32,
+            bottom: window.bottom - vy as f32,
+        };
+        let ls = Edges {
+            left: slot.left - vx as f32,
+            top: slot.top - vy as f32,
+            right: slot.right - vx as f32,
+            bottom: slot.bottom - vy as f32,
+        };
+        let travel = (ls.bottom - lw.top).max(0.0);
+        let at = |progress: f32| if reverse { 1.0 - progress } else { progress };
+
+        let drive = self.comp.CreatePropertySet()?;
+        drive.InsertScalar(&HSTRING::from("bend"), Genie::bend(at(0.0)))?;
+        drive.InsertScalar(&HSTRING::from("shift"), Genie::slide(at(0.0)) * travel)?;
+
+        let curve = format!(
+            "((1 - Cos(3.14159265 * Clamp(((y0 + Min(y1, {bottom:.3} - d.shift)) * 0.5 + d.shift - ({top:.3})) / {span:.3}, 0, 1))) * 0.5 * d.bend)",
+            bottom = ls.bottom,
+            top = lw.top,
+            span = (ls.top - lw.top).max(1.0),
+        );
+        let offset_expr = format!(
+            "Vector3(({left:.3}) + ({shrink:.3}) * {curve}, y0 + d.shift, 0)",
+            left = lw.left,
+            shrink = ls.left - lw.left,
+        );
+        let scale_expr = format!(
+            "Vector3((({width:.3}) + ({narrow:.3}) * {curve}) / {source:.3}, Max(Min(y1, {bottom:.3} - d.shift) - y0, 0) / rows, 1)",
+            width = lw.right - lw.left,
+            narrow = (ls.right - ls.left) - (lw.right - lw.left),
+            source = img_w,
+            bottom = ls.bottom,
+        );
+        let offset_anim = self.comp.CreateExpressionAnimationWithExpression(&HSTRING::from(offset_expr))?;
+        let scale_anim = self.comp.CreateExpressionAnimationWithExpression(&HSTRING::from(scale_expr))?;
+        let drive_obj: CompositionObject = drive.cast()?;
+        offset_anim.SetReferenceParameter(&HSTRING::from("d"), &drive_obj)?;
+        scale_anim.SetReferenceParameter(&HSTRING::from("d"), &drive_obj)?;
+
+        let stretch = (lw.bottom - lw.top) / img_h;
+        let children = root.Children()?;
+        for idx in 0..count {
+            let top = row_at(idx);
+            let rows = (row_at(idx + 1) - top).max(0.5);
+            let brush = self.comp.CreateSurfaceBrushWithSurface(&surface)?;
+            brush.SetStretch(CompositionStretch::None)?;
+            brush.SetHorizontalAlignmentRatio(0.0)?;
+            brush.SetVerticalAlignmentRatio(0.0)?;
+            brush.SetBitmapInterpolationMode(CompositionBitmapInterpolationMode::Linear)?;
+            brush.SetTransformMatrix(Matrix3x2 { M11: 1.0, M12: 0.0, M21: 0.0, M22: 1.0, M31: 0.0, M32: -top })?;
+
+            let visual = self.comp.CreateSpriteVisual()?;
+            visual.SetSize(Vector2 { X: img_w, Y: rows + OVERLAP_ROWS })?;
+            visual.SetBrush(&brush)?;
+            children.InsertAtTop(&visual)?;
+
+            let y0 = lw.top + top * stretch;
+            let y1 = y0 + rows * stretch;
+            offset_anim.SetScalarParameter(&HSTRING::from("y0"), y0)?;
+            offset_anim.SetScalarParameter(&HSTRING::from("y1"), y1)?;
+            scale_anim.SetScalarParameter(&HSTRING::from("y0"), y0)?;
+            scale_anim.SetScalarParameter(&HSTRING::from("y1"), y1)?;
+            scale_anim.SetScalarParameter(&HSTRING::from("rows"), rows)?;
+            let obj: CompositionObject = visual.cast()?;
+            obj.StartAnimation(&HSTRING::from("Offset"), &offset_anim)?;
+            obj.StartAnimation(&HSTRING::from("Scale"), &scale_anim)?;
         }
-        let fade = self.comp.CreateScalarKeyFrameAnimation()?;
-        if reverse {
-            fade.InsertKeyFrameWithEasingFunction(0.0, 0.0, &linear)?;
-            fade.InsertKeyFrameWithEasingFunction(0.08, 1.0, &linear)?;
-            fade.InsertKeyFrameWithEasingFunction(1.0, 1.0, &linear)?;
-        } else {
-            fade.InsertKeyFrameWithEasingFunction(0.0, 1.0, &linear)?;
-            fade.InsertKeyFrameWithEasingFunction(0.86, 1.0, &linear)?;
-            fade.InsertKeyFrameWithEasingFunction(1.0, 0.0, &linear)?;
-        }
-        fade.SetDuration(dur)?;
-        fade.SetDelayTime(delay)?;
-        fade.SetDelayBehavior(AnimationDelayBehavior::SetInitialValueBeforeDelay)?;
-        root.SetOpacity(if reverse { 0.0 } else { 1.0 })?;
-        root.cast::<CompositionObject>()?.StartAnimation(&HSTRING::from("Opacity"), &fade)?;
+
+        let linear: CompositionEasingFunction = self.comp.CreateLinearEasingFunction()?.cast()?;
+        let ms = if reverse { Kind::Restore.ms() } else { Kind::Minimize.ms() };
+        let (dur, delay) = (span(ms), span(START_DELAY));
+        let start_curve = |name: &str, curve_fn: fn(f32) -> f32, amount: f32| -> windows_core::Result<()> {
+            let a = self.comp.CreateScalarKeyFrameAnimation()?;
+            a.SetDuration(dur)?;
+            a.SetDelayTime(delay)?;
+            a.SetDelayBehavior(AnimationDelayBehavior::SetInitialValueBeforeDelay)?;
+            for step in 0..=KEYFRAMES {
+                let p = step as f32 / KEYFRAMES as f32;
+                a.InsertKeyFrameWithEasingFunction(p, curve_fn(at(p)) * amount, &linear)?;
+            }
+            drive_obj.StartAnimation(&HSTRING::from(name), &a)
+        };
+        start_curve("bend", Genie::bend, 1.0)?;
+        start_curve("shift", Genie::slide, travel)?;
+
+        // Keep `genie` used for sanity and store drive so the compositor expressions keep reading it.
+        let _ = genie;
+        self.genie_drive = Some(drive);
         self.genie = Some(root);
         Ok(())
     }
@@ -997,6 +1088,7 @@ impl Fx {
                 let _ = k.Remove(&old);
             }
         }
+        self.genie_drive = None;
         if let Some(old) = self.sprite.take() {
             if let Ok(k) = self.surface.root.Children() {
                 let _ = k.Remove(&old);

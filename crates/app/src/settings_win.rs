@@ -215,6 +215,13 @@ enum Action {
     MascotOn,
     MascotInterval(u8),
     MascotPreview,
+    AiToggle(u32),
+    AiPickSource(u32),
+    AiCycleHub(u32),
+    AiRemove(u32),
+    AiAdd(nacre_core::ai_usage::Provider),
+    AiRefresh,
+    AiOpenFile,
 }
 
 struct Region {
@@ -238,6 +245,15 @@ enum RowDef {
     Order(&'static str, bool, u8, bool, bool),
     Theme(String, String, u8, Option<Action>),
     Shortcut(&'static str, String, bool, bool),
+    AiAccount {
+        id: u32,
+        label: String,
+        detail: String,
+        enabled: bool,
+        accent: [u8; 3],
+        is_agy: bool,
+        removable: bool,
+    },
 }
 
 #[derive(Clone, Copy)]
@@ -253,7 +269,7 @@ const ACCENT_NAMES: [&str; 9] = ["Multicolor", "Blue", "Purple", "Pink", "Red", 
 fn row_label(r: &RowDef) -> &'static str {
     match r {
         RowDef::Toggle(l, ..) | RowDef::Seg(l, ..) | RowDef::Slider(l, ..) | RowDef::Pick(l, ..) | RowDef::Swatches(l, ..) | RowDef::Thumbs(l, ..) | RowDef::Text(l, ..) | RowDef::Order(l, ..) | RowDef::Shortcut(l, ..) => l,
-        RowDef::Radios(..) | RowDef::Theme(..) => "",
+        RowDef::Radios(..) | RowDef::Theme(..) | RowDef::AiAccount { .. } => "",
     }
 }
 
@@ -902,6 +918,55 @@ impl Win {
                     self.text(c, shown, bx + vw / 2.0, by + (bh - 16.0 * d) / 2.0 - 1.0, 12.5, 600, fg, 1.0, 1);
                     self.region(bx, y, vw, rh, Action::RecordSearchKey);
                 }
+                RowDef::AiAccount { id, label, detail, enabled, accent: dot_rgb, is_agy, removable } => {
+                    let dot = 8.0 * d;
+                    self.rect(c, lx, y + (rh - dot) / 2.0, dot, dot, dot / 2.0, col(*dot_rgb, if *enabled { 255 } else { 110 }));
+                    let tx0 = lx + 16.0 * d;
+                    self.text(c, label, tx0, y + 5.0 * d, 13.5, 500, look.fg, if *enabled { 0.96 } else { 0.55 }, 0);
+                    self.text(c, detail, tx0, y + 23.0 * d, 11.0, 400, look.fg, 0.55, 0);
+
+                    // Toggle switch on far right
+                    let (tw, th) = (46.0 * d, 22.0 * d);
+                    let (tx, ty) = (rx - tw, y + (rh - th) / 2.0);
+                    self.rect(c, tx, ty, tw, th, th / 2.0, if *enabled { col(accent, 255) } else { col(look.fg, 60) });
+                    let knob = th - 4.0 * d;
+                    let kw = knob * 1.55;
+                    let kx = if *enabled { tx + tw - kw - 2.0 * d } else { tx + 2.0 * d };
+                    self.rect(c, kx, ty + 2.0 * d, kw, knob, knob / 2.0, Color { A: 255, R: 255, G: 255, B: 255 });
+                    self.region(tx - 6.0 * d, y, tw + 12.0 * d, rh, Action::AiToggle(*id));
+
+                    let bh = 24.0 * d;
+                    let by = y + (rh - bh) / 2.0;
+                    let mut right_edge = tx - 8.0 * d;
+
+                    if *removable {
+                        let rw = bh;
+                        let rx0 = right_edge - rw;
+                        self.rect(c, rx0, by, rw, bh, bh / 2.0, col([255, 69, 58], 42));
+                        self.text(c, "\u{00D7}", rx0 + rw / 2.0, by + (bh - 16.0 * d) / 2.0 - 1.0, 14.0, 600, [255, 69, 58], 0.95, 1);
+                        self.region(rx0 - 2.0 * d, y, rw + 4.0 * d, rh, Action::AiRemove(*id));
+                        right_edge = rx0 - 6.0 * d;
+                    }
+
+                    // Pick custom JSON credentials file
+                    let file_lbl = "JSON";
+                    let fw = measure(file_lbl, &Style { px: (11.0 * d).round() as i32, weight: 600 }).0 as f32 + 18.0 * d;
+                    let fx = right_edge - fw;
+                    self.rect(c, fx, by, fw, bh, bh / 2.0, col(look.fg, 28));
+                    self.text(c, file_lbl, fx + fw / 2.0, by + (bh - 14.0 * d) / 2.0 - 1.0, 11.0, 600, look.fg, 0.9, 1);
+                    self.region(fx - 2.0 * d, y, fw + 4.0 * d, rh, Action::AiPickSource(*id));
+                    right_edge = fx - 6.0 * d;
+
+                    // Quick Hub # switcher for Antigravity (AGY) multi-instance accounts
+                    if *is_agy {
+                        let hub_lbl = "Hub";
+                        let hw = measure(hub_lbl, &Style { px: (11.0 * d).round() as i32, weight: 600 }).0 as f32 + 16.0 * d;
+                        let hx = right_edge - hw;
+                        self.rect(c, hx, by, hw, bh, bh / 2.0, col(*dot_rgb, 44));
+                        self.text(c, hub_lbl, hx + hw / 2.0, by + (bh - 14.0 * d) / 2.0 - 1.0, 11.0, 600, look.fg, 0.92, 1);
+                        self.region(hx - 2.0 * d, y, hw + 4.0 * d, rh, Action::AiCycleHub(*id));
+                    }
+                }
             }
             y += rh;
         }
@@ -1431,6 +1496,41 @@ impl Win {
                 }
                 groups
             }
+            11 => {
+                use nacre_core::ai_usage::Provider;
+                let accs = crate::ai_tokens::snapshot_accounts();
+                let mut rows = Vec::with_capacity(accs.items.len());
+                for a in &accs.items {
+                    let count_same = accs.items.iter().filter(|x| x.provider == a.provider).count();
+                    let detail = format!("{} \u{00B7} {}", a.provider.short_name(), a.source_hint());
+                    rows.push(RowDef::AiAccount {
+                        id: a.id,
+                        label: a.label.clone(),
+                        detail,
+                        enabled: a.enabled,
+                        accent: a.provider.accent(),
+                        is_agy: a.provider == Provider::Antigravity,
+                        removable: count_same > 1 || a.id > 6,
+                    });
+                }
+                let add_rows = vec![
+                    RowDef::Pick(prefs::tr("Add Antigravity (AGY) account"), prefs::tr("Add").to_string(), Action::AiAdd(Provider::Antigravity)),
+                    RowDef::Pick(prefs::tr("Add Claude account"), prefs::tr("Add").to_string(), Action::AiAdd(Provider::Claude)),
+                    RowDef::Pick(prefs::tr("Add ChatGPT / Codex account"), prefs::tr("Add").to_string(), Action::AiAdd(Provider::Codex)),
+                    RowDef::Pick(prefs::tr("Add Gemini CLI account"), prefs::tr("Add").to_string(), Action::AiAdd(Provider::GeminiCli)),
+                    RowDef::Pick(prefs::tr("Add OpenCode Go account"), prefs::tr("Add").to_string(), Action::AiAdd(Provider::OpenCode)),
+                    RowDef::Pick(prefs::tr("Add Z.ai GLM account"), prefs::tr("Add").to_string(), Action::AiAdd(Provider::Zai)),
+                ];
+                let action_rows = vec![
+                    RowDef::Pick(prefs::tr("Refresh usage now"), prefs::tr("Open now").to_string(), Action::AiRefresh),
+                    RowDef::Pick(prefs::tr("Open accounts file"), prefs::tr("Open").to_string(), Action::AiOpenFile),
+                ];
+                vec![
+                    (Some(prefs::tr("AI accounts")), rows),
+                    (Some(prefs::tr("Add account")), add_rows),
+                    (None, action_rows),
+                ]
+            }
             _ => vec![(
                 None,
                 vec![
@@ -1485,12 +1585,13 @@ impl Win {
         self.text(c, &user, px0 + av + 10.0 * d, py0 + 2.0 * d, 13.5, 600, look.fg, 0.95, 0);
         self.text(c, prefs::tr("Windows Account"), px0 + av + 10.0 * d, py0 + 20.0 * d, 11.0, 400, look.fg, 0.6, 0);
 
-        let pages: [(&'static str, &'static str, [u8; 3], u8); 11] = [
+        let pages: [(&'static str, &'static str, [u8; 3], u8); 12] = [
             (prefs::tr("General"), "\u{E713}", [142, 142, 147], 0),
             (prefs::tr("Breeze Dock"), "\u{E7C4}", [10, 132, 255], 1),
             (prefs::tr("Breeze Start"), "\u{E8A9}", [94, 92, 230], 9),
             (prefs::tr("Breeze Apps"), "\u{E80A}", [48, 176, 199], 10),
             (prefs::tr("Breeze Notch"), "\u{E7F4}", [58, 58, 60], 2),
+            (prefs::tr("AI Tokens"), "\u{E99A}", [66, 133, 244], 11),
             (prefs::tr("Breeze Bar"), "\u{E700}", [90, 200, 250], 3),
             (prefs::tr("Appearance"), "\u{E790}", [88, 86, 214], 4),
             (prefs::tr("Breeze Scene"), "\u{E8A0}", [48, 209, 88], 5),
@@ -1986,7 +2087,7 @@ unsafe extern "system" fn proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> 
                         w.search_focus = false;
                     }
                     0x0D => {
-                        if let Some(t) = [0u8, 1, 9, 10, 2, 3, 4, 5, 6, 7, 8].into_iter().find(|i| w.page_matches(*i, "")) {
+                        if let Some(t) = [0u8, 1, 9, 10, 2, 11, 3, 4, 5, 6, 7, 8].into_iter().find(|i| w.page_matches(*i, "")) {
                             w.go(t, true);
                             return;
                         }
@@ -2296,6 +2397,62 @@ unsafe extern "system" fn proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> 
                 Some(Action::Autostart) => prefs::update(|s| s.autostart = !s.autostart),
                 Some(Action::Material(true, m)) => prefs::update(|s| s.dock_material = m),
                 Some(Action::Material(false, m)) => prefs::update(|s| s.notch_material = m),
+                Some(Action::AiToggle(id)) => {
+                    crate::ai_tokens::with_accounts(|a| a.toggle(id));
+                    crate::ai_tokens::save_and_refresh();
+                    with_win(|w| w.render());
+                }
+                Some(Action::AiRemove(id)) => {
+                    crate::ai_tokens::with_accounts(|a| a.remove(id));
+                    crate::ai_tokens::save_and_refresh();
+                    with_win(|w| w.render());
+                }
+                Some(Action::AiAdd(provider)) => {
+                    let count = crate::ai_tokens::with_accounts(|a| a.items.iter().filter(|x| x.provider == provider).count());
+                    let default_src = if provider == nacre_core::ai_usage::Provider::Antigravity && count >= 1 {
+                        format!("hub:{}", count + 1)
+                    } else {
+                        String::new()
+                    };
+                    crate::ai_tokens::with_accounts(|a| a.add(provider, None, default_src));
+                    crate::ai_tokens::save_and_refresh();
+                    with_win(|w| w.render());
+                }
+                Some(Action::AiCycleHub(id)) => {
+                    crate::ai_tokens::with_accounts(|a| {
+                        if let Some(acc) = a.items.iter_mut().find(|x| x.id == id) {
+                            acc.source = match acc.source.trim() {
+                                "" => "hub:1".to_string(),
+                                "hub:1" => "hub:2".to_string(),
+                                "hub:2" => "hub:3".to_string(),
+                                _ => String::new(),
+                            };
+                        }
+                    });
+                    crate::ai_tokens::save_and_refresh();
+                    with_win(|w| w.render());
+                }
+                Some(Action::AiPickSource(id)) => {
+                    let _ = SetWindowPos(hwnd, Some(HWND_NOTOPMOST), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+                    let picked = nacre_platform::pick::open_file(
+                        prefs::tr("Choose credentials JSON"),
+                        &[(prefs::tr("Credentials file"), "*.json"), ("*.*", "*.*")],
+                    );
+                    let _ = SetWindowPos(hwnd, Some(HWND_TOPMOST), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+                    if let Some(path) = picked {
+                        crate::ai_tokens::with_accounts(|a| a.set_source(id, &path));
+                        crate::ai_tokens::save_and_refresh();
+                        with_win(|w| w.render());
+                    }
+                }
+                Some(Action::AiRefresh) => {
+                    crate::ai_tokens::refresh_now();
+                }
+                Some(Action::AiOpenFile) => {
+                    crate::ai_tokens::save();
+                    let p = crate::ai_tokens::file_path();
+                    nacre_platform::launch::open(&p.to_string_lossy());
+                }
                 Some(Action::Tab(t)) => {
                     with_win(|w| w.go(t, true));
                 }

@@ -1,3 +1,4 @@
+pub mod ai_usage;
 pub mod appcat;
 pub mod appmenus;
 pub mod clipstack;

@@ -113,6 +113,19 @@ impl View {
         Ok(())
     }
 
+    /// Zero-allocation per-frame placement used by Muelle's spring-driven dock loop.
+    pub fn place_direct(&self, x: f32, w: f32, scale: f32, y: f32, dot_y: f32, snap: bool) -> Result<()> {
+        let fit = |v: f32| if snap { v.round() } else { v };
+        let left = fit(x + w * 0.5 - self.base_w * 0.5);
+        self.node.SetOffset(Vector3 { X: left, Y: fit(y), Z: 0.0 })?;
+        self.node.SetScale(Vector3 { X: scale, Y: scale, Z: 1.0 })?;
+        if let Some(dot) = &self.dot {
+            let half = dot.Size()?.X * 0.5;
+            dot.SetOffset(Vector3 { X: fit(x + w * 0.5 - half), Y: fit(dot_y), Z: 0.0 })?;
+        }
+        Ok(())
+    }
+
     pub fn place(&self, x: f32, w: f32, scale: f32, y: f32, dot_y: f32, animate: bool) -> Result<()> {
         let left = x + w / 2.0 - self.base_w / 2.0;
         let dot_x = x + w / 2.0;

@@ -359,6 +359,19 @@ impl GlassPanel {
     }
 
     pub fn set_rect(&self, x: f32, y: f32, w: f32, h: f32) -> Result<()> {
+        self.set_rect_fast(x, y, w, h)?;
+        let (ow, oh) = self.rim_wh.get();
+        if (h - oh).abs() > 0.5 || (w - ow).abs() > 0.5 {
+            self.rim_wh.set((w, h));
+            if self.p.get().liquify {
+                self.sync_liquid(w, h)?;
+            }
+        }
+        Ok(())
+    }
+
+    /// Moves and resizes the existing compositor visuals without rebuilding effects or bitmaps.
+    pub fn set_rect_fast(&self, x: f32, y: f32, w: f32, h: f32) -> Result<()> {
         let size = Vector2 { X: w, Y: h };
         let at = Vector3 { X: x, Y: y, Z: 0.0 };
         for v in [&self.glass, &self.tint, &self.refract, &self.spec, &self.caustic] {
@@ -369,13 +382,6 @@ impl GlassPanel {
         self.rim.SetOffset(at)?;
         self.clip_geo.SetSize(size)?;
         self.rim_geo.SetSize(Vector2 { X: (w - 1.0).max(0.0), Y: (h - 1.0).max(0.0) })?;
-        let (ow, oh) = self.rim_wh.get();
-        if (h - oh).abs() > 0.5 || (w - ow).abs() > 0.5 {
-            self.rim_wh.set((w, h));
-            if self.p.get().liquify {
-                self.sync_liquid(w, h)?;
-            }
-        }
         Ok(())
     }
 }

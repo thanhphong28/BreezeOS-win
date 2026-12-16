@@ -4,10 +4,11 @@ pub enum Tab {
     Shelf,
     Timer,
     Todo,
+    Tokens,
 }
 
 impl Tab {
-    pub const ALL: [Tab; 4] = [Tab::Play, Tab::Shelf, Tab::Timer, Tab::Todo];
+    pub const ALL: [Tab; 5] = [Tab::Play, Tab::Shelf, Tab::Timer, Tab::Todo, Tab::Tokens];
 
     pub fn title(self) -> &'static str {
         match self {
@@ -15,6 +16,7 @@ impl Tab {
             Tab::Shelf => "Shelf",
             Tab::Timer => "Timer",
             Tab::Todo => "Tasks",
+            Tab::Tokens => "AI Tokens",
         }
     }
 }
@@ -161,10 +163,17 @@ pub struct Look {
 
 pub const TODO_MAX_ROWS: u8 = 7;
 pub const TODO_ROW: f32 = 38.0;
+pub const TOKEN_MAX_ROWS: u8 = 5;
+pub const TOKEN_ROW: f32 = 44.0;
 
 pub fn todo_height(rows: u8) -> f32 {
     let list = rows.min(TODO_MAX_ROWS + 1) as f32 * TODO_ROW;
     48.0 + list.max(140.0) + 30.0
+}
+
+pub fn tokens_height(rows: u8) -> f32 {
+    let shown = rows.clamp(1, TOKEN_MAX_ROWS) as f32;
+    48.0 + (shown * TOKEN_ROW + 24.0).max(140.0) + 26.0
 }
 
 pub fn look(mode: Mode, act: Option<Activity>) -> Look {
@@ -201,6 +210,7 @@ pub fn size(l: Look, dpi: f32) -> Size {
         View::Compact(_) => (292.0, 30.0, 15.0),
         View::Open(Tab::Play) => (600.0, 226.0, 28.0),
         View::Open(Tab::Todo) => (600.0, todo_height(l.rows), 28.0),
+        View::Open(Tab::Tokens) => (600.0, tokens_height(l.rows), 28.0),
         View::Open(_) => (600.0, 188.0, 28.0),
         View::Drop => (520.0, 120.0, 28.0),
     };
@@ -527,7 +537,7 @@ mod tests {
         assert_eq!(w.feed(120, false, 1160), -1);
 
         assert_eq!(tab_step_dir(Tab::Play, Tab::Shelf), 1);
-        assert_eq!(tab_step_dir(Tab::Todo, Tab::Play), 1);
-        assert_eq!(tab_step_dir(Tab::Play, Tab::Todo), -1);
+        assert_eq!(tab_step_dir(Tab::Tokens, Tab::Play), 1);
+        assert_eq!(tab_step_dir(Tab::Play, Tab::Tokens), -1);
     }
 }

@@ -578,6 +578,19 @@ const VI: &[(&str, &str)] = &[
     ("Open file location", "Mở thư mục chứa tệp"),
     ("Quit app", "Thoát ứng dụng"),
     ("No background apps", "Không có ứng dụng chạy ngầm"),
+    ("AI Tokens", "AI Token"),
+    ("AI accounts", "Tài khoản AI"),
+    ("Add account", "Thêm tài khoản"),
+    ("Add Antigravity (AGY) account", "Thêm tài khoản Antigravity (AGY)"),
+    ("Add Claude account", "Thêm tài khoản Claude"),
+    ("Add ChatGPT / Codex account", "Thêm tài khoản ChatGPT / Codex"),
+    ("Add Gemini CLI account", "Thêm tài khoản Gemini CLI"),
+    ("Add OpenCode Go account", "Thêm tài khoản OpenCode Go"),
+    ("Add Z.ai GLM account", "Thêm tài khoản Z.ai GLM"),
+    ("Refresh usage now", "Làm mới mức dùng ngay"),
+    ("Open accounts file", "Mở tệp cấu hình tài khoản"),
+    ("Choose credentials JSON", "Chọn tệp chứng thực JSON"),
+    ("Credentials file", "Tệp chứng thực"),
 ];
 
 const APP_MENU_VI: &[(&str, &str)] = &[

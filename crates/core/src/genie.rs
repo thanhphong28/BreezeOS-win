@@ -1,72 +1,103 @@
+//! macOS-style Genie minimize/restore funnel math (ported from Muelle, MIT license).
+//!
+//! Two overlapping phases:
+//! 1. `bend(t)` (`0.0..=0.40`): window sides curve smoothly along a cosine funnel
+//!    into the Dock slot edges.
+//! 2. `slide(t)` (`0.20..=1.00`): horizontal strips slide down into the slot and
+//!    vanish cleanly past `slot.bottom`.
+
+use std::f32::consts::PI;
+
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub struct Rect {
+pub struct Edges {
+    pub left: f32,
+    pub top: f32,
+    pub right: f32,
+    pub bottom: f32,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Strip {
     pub x: f32,
     pub y: f32,
-    pub w: f32,
-    pub h: f32,
+    pub width: f32,
+    pub height: f32,
 }
 
-// Two-phase macOS-style Genie curve: the lower window pinches into a cosine S-curve funnel
-// anchored to the target icon edges, then slides smoothly down inside those curved walls.
-const PINCH_END: f32 = 0.42;
-const SLIDE_START: f32 = 0.22;
-const SLIDE_LAG: f32 = 0.35;
-
-fn smooth(x: f32) -> f32 {
-    let x = x.clamp(0.0, 1.0);
-    x * x * (3.0 - 2.0 * x)
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Genie {
+    pub window: Edges,
+    pub slot: Edges,
 }
 
-fn smoother(x: f32) -> f32 {
-    let x = x.clamp(0.0, 1.0);
-    x * x * x * (x * (x * 6.0 - 15.0) + 10.0)
-}
+/// Duration constants matching Muelle's crisp macOS Genie feel.
+pub const MINIMIZE_MS: u32 = 380;
+pub const RESTORE_MS: u32 = 350;
+pub const SETTLE_MS: u32 = 180;
+pub const KEYFRAMES: usize = 30;
+pub const STRIP_ROWS: u32 = 3;
+pub const MAX_STRIPS: u32 = 300;
+pub const OVERLAP_ROWS: f32 = 1.0;
 
-fn s_curve(u: f32) -> f32 {
-    let u = u.clamp(0.0, 1.0);
-    0.5 * (1.0 - (u * std::f32::consts::PI).cos())
+fn ease(t: f32) -> f32 {
+    let t = t.clamp(0.0, 1.0);
+    t * t * (3.0 - 2.0 * t)
 }
 
 fn lerp(a: f32, b: f32, t: f32) -> f32 {
     a + (b - a) * t
 }
 
-pub fn progress(i: usize, n: usize, tau: f32) -> f32 {
-    let v = (i as f32 + 0.5) / n.max(1) as f32;
-    let slide_t = ((tau - SLIDE_START) / (1.0 - SLIDE_START)).clamp(0.0, 1.0);
-    (slide_t * (1.0 + SLIDE_LAG) - SLIDE_LAG * (1.0 - v)).clamp(0.0, 1.0)
-}
+impl Genie {
+    /// How much the funnel walls have bent inward at normalized progress `t` in `[0, 1]`.
+    #[must_use]
+    pub fn bend(t: f32) -> f32 {
+        ease(t / 0.4)
+    }
 
-pub fn slice(i: usize, n: usize, tau: f32, win: Rect, icon: Rect) -> ((f32, f32), (f32, f32)) {
-    let n = n.max(1);
-    let sh = win.h / n as f32;
-    let pinch = smoother(tau / PINCH_END);
-    let slide_t = ((tau - SLIDE_START) / (1.0 - SLIDE_START)).clamp(0.0, 1.0);
-    let y_of = |j: usize| -> f32 {
-        let v = j as f32 / n as f32;
-        let p = (slide_t * (1.0 + SLIDE_LAG) - SLIDE_LAG * (1.0 - v)).clamp(0.0, 1.0);
-        lerp(win.y + j as f32 * sh, icon.y + j as f32 * icon.h / n as f32, smoother(p))
-    };
-    let y = y_of(i);
-    let y_next = y_of(i + 1);
-    let row_h = (y_next - y).max(0.0);
-    let y_mid = (y + y_next) * 0.5;
-    let span = icon.y - win.y;
-    let u = if span.abs() < 1.0 { 1.0 } else { ((y_mid - win.y) / span).clamp(0.0, 1.0) };
-    let k = pinch * s_curve(u);
-    let left = lerp(win.x, icon.x, k);
-    let right = lerp(win.x + win.w, icon.x + icon.w, k);
-    let width = (right - left).max(1.0);
-    ((left, y), (width / win.w.max(1.0), ((row_h + 1.4) / sh.max(0.001)).max(0.001)))
-}
+    /// Fraction of the total vertical travel completed at normalized progress `t` in `[0, 1]`.
+    #[must_use]
+    pub fn slide(t: f32) -> f32 {
+        ease((t - 0.2) / 0.8)
+    }
 
-pub fn tau_at(t: f32, restore: bool) -> f32 {
-    let t = t.clamp(0.0, 1.0);
-    if restore {
-        let r = 1.0 - (1.0 - t).powi(3);
-        1.0 - smoother(r)
-    } else {
-        lerp(t, smooth(t), 0.65)
+    /// Left and right x-coordinates of a strip at vertical coordinate `y`.
+    #[must_use]
+    pub fn sides(&self, y: f32, bend: f32) -> (f32, f32) {
+        let span = (self.slot.top - self.window.top).max(1.0);
+        let u = ((y - self.window.top) / span).clamp(0.0, 1.0);
+        let curve = 0.5 * (1.0 - (PI * u).cos()) * bend;
+        (
+            lerp(self.window.left, self.slot.left, curve),
+            lerp(self.window.right, self.slot.right, curve),
+        )
+    }
+
+    /// Evaluates `count` horizontal strips into `out` at normalized progress `t` (zero allocations).
+    pub fn frame(&self, t: f32, count: usize, out: &mut Vec<Strip>) {
+        out.clear();
+        if count == 0 {
+            return;
+        }
+        let bend = Self::bend(t);
+        let travel = (self.slot.bottom - self.window.top).max(0.0);
+        let shift = Self::slide(t) * travel;
+        let row_h = (self.window.bottom - self.window.top) / count as f32;
+        for i in 0..count {
+            let y0 = self.window.top + i as f32 * row_h;
+            let y1 = y0 + row_h;
+            let top = y0 + shift;
+            let bottom = (y1 + shift).min(self.slot.bottom);
+            let height = (bottom - top).max(0.0);
+            let mid = (top + bottom) * 0.5;
+            let (left, right) = self.sides(mid, bend);
+            out.push(Strip {
+                x: left,
+                y: top,
+                width: (right - left).max(0.0),
+                height,
+            });
+        }
     }
 }
 
@@ -74,66 +105,42 @@ pub fn tau_at(t: f32, restore: bool) -> f32 {
 mod tests {
     use super::*;
 
-    const WIN: Rect = Rect { x: 200.0, y: 100.0, w: 800.0, h: 600.0 };
-    const ICON: Rect = Rect { x: 900.0, y: 1000.0, w: 48.0, h: 48.0 };
+    const TEST_GENIE: Genie = Genie {
+        window: Edges { left: 200.0, top: 100.0, right: 1000.0, bottom: 700.0 },
+        slot: Edges { left: 900.0, top: 1010.0, right: 948.0, bottom: 1058.0 },
+    };
 
     #[test]
-    fn starts_as_the_window_and_ends_in_the_icon() {
-        let n = 60;
-        for i in [0, 30, 59] {
-            let ((x, y), (sx, _)) = slice(i, n, 0.0, WIN, ICON);
-            assert!((x - WIN.x).abs() < 0.01 && (y - (WIN.y + i as f32 * 10.0)).abs() < 0.01 && (sx - 1.0).abs() < 1e-4);
-            let ((x, y), (sx, _)) = slice(i, n, 1.0, WIN, ICON);
-            assert!((x - ICON.x).abs() < 0.01, "irisan {i} x={x}");
-            assert!(y >= ICON.y - 0.01 && y <= ICON.y + ICON.h, "irisan {i} y={y}");
-            assert!((sx - ICON.w / WIN.w).abs() < 1e-3);
+    fn t0_matches_window_and_t1_vanishes_into_slot() {
+        let mut strips = Vec::new();
+        TEST_GENIE.frame(0.0, 60, &mut strips);
+        assert!((strips[0].x - 200.0).abs() < 1e-3);
+        assert!((strips[0].y - 100.0).abs() < 1e-3);
+        assert!((strips[0].width - 800.0).abs() < 1e-3);
+        assert!((strips[59].y + strips[59].height - 700.0).abs() < 1e-2);
+
+        TEST_GENIE.frame(1.0, 60, &mut strips);
+        for s in &strips {
+            assert_eq!(s.height, 0.0);
         }
     }
 
     #[test]
-    fn bottom_slices_lead_and_narrow_first_forming_a_funnel() {
-        let n = 60;
-        let tau = 0.45;
-        let w_top = slice(0, n, tau, WIN, ICON).1 .0;
-        let w_mid = slice(30, n, tau, WIN, ICON).1 .0;
-        let w_bot = slice(59, n, tau, WIN, ICON).1 .0;
-        assert!(w_top > w_mid && w_mid > w_bot, "corong: atas {w_top} > tengah {w_mid} > bawah {w_bot}");
-        assert!(progress(59, n, tau) > progress(0, n, tau));
-    }
-
-    #[test]
-    fn neighbouring_slices_change_smoothly() {
-        let n = 80;
-        for k in 0..=20 {
-            let tau = k as f32 / 20.0;
-            for i in 1..n {
-                let a = slice(i - 1, n, tau, WIN, ICON).1 .0;
-                let b = slice(i, n, tau, WIN, ICON).1 .0;
-                assert!((a - b).abs() < 0.08, "lompatan lebar di tau={tau} irisan {i}: {a} → {b}");
-            }
+    fn mid_flight_forms_monotonic_funnel_clipped_at_slot_bottom() {
+        let mut strips = Vec::new();
+        TEST_GENIE.frame(0.45, 60, &mut strips);
+        assert!(strips[0].width > strips[30].width && strips[30].width > strips[59].width);
+        for s in &strips {
+            assert!(s.y + s.height <= TEST_GENIE.slot.bottom + 1e-3);
         }
     }
 
     #[test]
-    fn slices_stay_joined_without_gaps() {
-        let n = 60;
-        for k in 0..=24 {
-            let tau = k as f32 / 24.0;
-            for i in 0..n - 1 {
-                let ((_, y), (_, sy)) = slice(i, n, tau, WIN, ICON);
-                let ((_, y2), _) = slice(i + 1, n, tau, WIN, ICON);
-                let bottom = y + sy * (WIN.h / n as f32);
-                assert!(bottom >= y2 - 0.01, "celah di tau={tau} irisan {i}: bawah {bottom} < atas berikutnya {y2}");
-            }
-        }
-    }
-
-    #[test]
-    fn timing_curves_cover_the_full_range() {
-        assert_eq!(tau_at(0.0, false), 0.0);
-        assert!((tau_at(1.0, false) - 1.0).abs() < 1e-6);
-        assert!((tau_at(0.0, true) - 1.0).abs() < 1e-6);
-        assert!(tau_at(1.0, true).abs() < 1e-6);
-        assert!(tau_at(0.35, true) < 0.5);
+    fn bend_leads_slide_for_two_phase_feel() {
+        assert!(Genie::bend(0.15) > 0.0);
+        assert_eq!(Genie::slide(0.15), 0.0);
+        assert_eq!(Genie::bend(0.40), 1.0);
+        assert!(Genie::slide(0.60) > 0.4 && Genie::slide(0.60) < 0.6);
+        assert_eq!(Genie::slide(1.0), 1.0);
     }
 }

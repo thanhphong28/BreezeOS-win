@@ -7,9 +7,11 @@ mod view;
 
 use crate::paths;
 use nacre_core::dock::items::{key_of, merge, package_family, Item, Pin};
-use nacre_core::dock::layout::{hit, layout, Layout, Metrics, Slot};
+use nacre_core::dock::layout::{layout, Layout, Metrics, Slot};
+use nacre_core::dock::magnify::{hit_magnified, magnify};
 use nacre_core::dock::reorder;
 use nacre_core::dock::ring::next_in_ring;
+use nacre_core::dock::spring::Spring;
 use nacre_core::visibility::policy::{should_hide, Inputs, Mode};
 use nacre_platform::icons;
 use nacre_platform::wins::overlap::{self, Overlap};
@@ -23,14 +25,13 @@ use preview::{Preview, PREVIEW_CLICK, PREVIEW_CLOSE_WIN, PREVIEW_ENTER, PREVIEW_
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicIsize, Ordering};
-use std::time::{Duration, Instant};
+use std::time::Instant;
 use crate::strip::Strip;
 use tooltip::Tooltip;
 use view::{spring, Kind, View};
 use windows::core::w;
 use windows::UI::Composition::{
-    CompositionDrawingSurface, CompositionObject, CompositionPropertySet, Compositor, ContainerVisual,
-    ExpressionAnimation, SpringScalarNaturalMotionAnimation,
+    CompositionDrawingSurface, Compositor, ContainerVisual, SpringScalarNaturalMotionAnimation,
 };
 use windows::Win32::Foundation::{HINSTANCE, HWND, LPARAM, LRESULT, POINT, WPARAM};
 use windows::Win32::Graphics::Gdi::{CreateRectRgn, SetWindowRgn};
@@ -64,6 +65,9 @@ const TIMER_TRASH: usize = 111;
 const TIMER_REVEAL: usize = 112;
 const TIMER_PREVIEW_REFRESH: usize = 113;
 const TIMER_TOUCH_HOLD: usize = 114;
+const TIMER_FRAME: usize = 115;
+const HOVER_OMEGA: f32 = 28.0;
+const FRAME_MS: u32 = 8;
 const WM_PIN_SYNC: u32 = WM_APP + 16;
 const TRASH_POLL_MS: u32 = 4000;
 const WM_DISPLAYCHANGE: u32 = 0x007E;
@@ -206,10 +210,10 @@ pub struct Dock {
     stage_anim: SpringScalarNaturalMotionAnimation,
     panel: GlassPanel,
     content: ContainerVisual,
-    props: CompositionPropertySet,
-    k_anim: SpringScalarNaturalMotionAnimation,
-    exprs_ok: bool,
-    k_on: bool,
+    amount: Spring,
+    cursor_x: f32,
+    last_frame: Instant,
+    animating: bool,
 
     dpi: f32,
     m: Metrics,
@@ -241,6 +245,7 @@ pub struct Dock {
     entries: Vec<Entry>,
     slots: Vec<Slot>,
     views: Vec<View>,
+    base_layout: Layout,
     layout: Layout,
 
     surfaces: HashMap<String, CompositionDrawingSurface>,
@@ -252,7 +257,6 @@ pub struct Dock {
     tracking: bool,
     region_full: bool,
     cursor: Option<f32>,
-    last_apply: Instant,
     last_card: (f32, f32, f32, f32),
     start_open_at_press: bool,
     apps_open_at_press: bool,
@@ -316,6 +320,10 @@ pub fn request_appbar_resync() {
 
 pub fn card_rect_on(area: nacre_core::display::Area) -> Option<(i32, i32, i32, i32)> {
     DOCK_BOUNDS.lock().ok()?.iter().find(|(_, a, _)| *a == area).map(|(_, _, r)| *r)
+}
+
+pub fn hwnd_on(area: nacre_core::display::Area) -> Option<isize> {
+    DOCK_BOUNDS.lock().ok()?.iter().find(|(_, a, _)| *a == area).map(|(h, _, _)| *h)
 }
 
 pub fn recheck_visibility() {
@@ -427,9 +435,20 @@ pub fn cli_commands(hwnd: HWND, add: Option<String>, icon: Option<(String, Strin
     });
 }
 
+fn dock_glass_params(dpi: f32) -> GlassParams {
+    // Muelle-style lightweight glass: native backdrop blur + tint + static sheen + specular rim.
+    // Never runs the multi-pass liquid refraction shader on the animated dock surface.
+    let mut g = crate::prefs::glass((10.0, 10.0), 22.0 * dpi * crate::prefs::round(crate::prefs::Role::Dock), crate::prefs::Role::Dock);
+    g.liquify = false;
+    g
+}
+
 fn metrics_from_prefs(dpi: f32) -> Metrics {
     let s = crate::prefs::get();
-    Metrics::custom(s.dock_size as f32, s.dock_gap as f32, s.dock_zoom as f32 / 100.0, dpi)
+    // Muelle's 3-icon magnification reach gives a smooth macOS-style elastic wave.
+    let mut m = Metrics::custom(s.dock_size as f32, s.dock_gap as f32, s.dock_zoom as f32 / 100.0, dpi);
+    m.reach = 3.0 * (m.icon + m.gap);
+    m
 }
 
 impl Dock {
@@ -469,7 +488,7 @@ impl Dock {
             let surface = nacre_ui::host::attach(comp, hwnd, (400.0, 120.0))?;
             let stage = comp.CreateContainerVisual()?;
             surface.root.Children()?.InsertAtTop(&stage)?;
-            let mut panel = GlassPanel::new(comp, &stage, crate::prefs::glass((10.0, 10.0), 22.0 * dpi * crate::prefs::round(crate::prefs::Role::Dock), crate::prefs::Role::Dock))?;
+            let panel = GlassPanel::new(comp, &stage, dock_glass_params(dpi))?;
             let tier = opts.glass.unwrap_or_else(|| auto_tier(&sys::conditions()));
             panel.set_tier(tier)?;
             let content = comp.CreateContainerVisual()?;
@@ -506,15 +525,10 @@ impl Dock {
                 stage_anim: spring(comp, 0.78, 150)?,
                 panel,
                 content,
-                props: {
-                    let p = comp.CreatePropertySet()?;
-                    p.InsertScalar(&HSTRING::from("cx"), -10000.0)?;
-                    p.InsertScalar(&HSTRING::from("k"), 0.0)?;
-                    p
-                },
-                k_anim: spring(comp, 0.72, 85)?,
-                exprs_ok: false,
-                k_on: false,
+                amount: Spring::new(0.0, HOVER_OMEGA),
+                cursor_x: 0.0,
+                last_frame: Instant::now(),
+                animating: false,
                 dpi,
                 m,
                 screen,
@@ -543,6 +557,7 @@ impl Dock {
                 entries: vec![],
                 slots: vec![],
                 views: vec![],
+                base_layout: Layout { cells: vec![], total: 0.0 },
                 layout: Layout { cells: vec![], total: 0.0 },
                 surfaces: HashMap::new(),
                 requested: HashSet::new(),
@@ -552,7 +567,6 @@ impl Dock {
                 tracking: false,
                 region_full: false,
                 cursor: None,
-                last_apply: Instant::now(),
                 last_card: (0.0, 0.0, 0.0, 0.0),
                 start_open_at_press: false,
                 apps_open_at_press: false,
@@ -625,17 +639,12 @@ impl Dock {
     }
 
     fn max_content_width(&self) -> f32 {
-        let area = 4000.0;
-        let base = layout(&self.slots, None, area, &self.m);
-        let (Some(first), Some(last)) = (base.cells.first(), base.cells.last()) else { return 0.0 };
-        let (from, to) = (first.x, last.x + last.w);
-        let mut best = base.total;
-        let mut x = from;
-        while x <= to {
-            best = best.max(layout(&self.slots, Some(x), area, &self.m).total);
-            x += self.m.icon / 4.0;
+        let base = layout(&self.slots, None, 4000.0, &self.m);
+        if base.cells.is_empty() {
+            return 0.0;
         }
-        best
+        // Closed-form upper bound of Muelle's elastic-band growth: (max_scale - 1) * reach.
+        base.total + (self.m.max_scale - 1.0).max(0.0) * self.m.reach
     }
 
     fn resize_window(&mut self) {
@@ -968,116 +977,92 @@ impl Dock {
         }
         self.hover = None;
         self.resize_window();
-        self.apply(None, false);
-        self.bind_expressions();
+        self.base_layout = layout(&self.slots, None, self.win.0 as f32, &self.m);
+        self.amount = Spring::new(0.0, HOVER_OMEGA);
+        self.stop_frame_timer();
+        self.last_card = (0.0, 0.0, 0.0, 0.0);
+        self.render_frame();
         self.set_region(self.tracking);
     }
 
-    fn bind_expressions(&mut self) {
-        self.exprs_ok = false;
-        self.k_on = false;
-        let _ = self.props.InsertScalar(&HSTRING::from("k"), 0.0);
+    fn start_frame_timer(&mut self) {
+        if !self.animating {
+            self.animating = true;
+            self.last_frame = Instant::now();
+            timer(self.hwnd, TIMER_FRAME, FRAME_MS);
+        }
+    }
+
+    fn stop_frame_timer(&mut self) {
+        if self.animating {
+            self.animating = false;
+            kill(self.hwnd, TIMER_FRAME);
+        }
+    }
+
+    fn set_magnify_target(&mut self, target: f32) {
+        if (self.amount.target - target).abs() > 1e-4 {
+            self.amount.target = target;
+            self.last_frame = Instant::now();
+        }
+        if !self.amount.is_settled() {
+            self.start_frame_timer();
+        }
+    }
+
+    fn step_and_render(&mut self) {
+        let now = Instant::now();
+        let dt = now.saturating_duration_since(self.last_frame).as_secs_f32();
+        self.last_frame = now;
+        if !self.amount.is_settled() {
+            self.amount.step(dt);
+        }
+        self.render_frame();
+        if self.amount.is_settled() {
+            self.stop_frame_timer();
+        } else {
+            self.start_frame_timer();
+        }
+    }
+
+    fn render_frame(&mut self) {
         if self.views.is_empty() {
             return;
         }
-        let r = (|| -> windows_core::Result<()> {
-            let n = self.views.len();
-            let (icon, gap, sep) = (self.m.icon, self.m.gap, self.m.separator);
-            let area = self.win.0 as f32;
-            let rest = layout(&self.slots, None, area, &self.m);
-            let is_item = |i: usize| self.slots[i] == Slot::Item;
-            let nodes: Vec<CompositionObject> = self.views.iter().map(|v| v.node.cast::<CompositionObject>()).collect::<Result<_, _>>()?;
-            let props: CompositionObject = self.props.cast()?;
-            let make = |text: &str| -> windows_core::Result<ExpressionAnimation> {
-                let e = self.comp.CreateExpressionAnimationWithExpression(&HSTRING::from(text))?;
-                e.SetReferenceParameter(&HSTRING::from("p"), &props)?;
-                for (j, node) in nodes.iter().enumerate() {
-                    if is_item(j) {
-                        e.SetReferenceParameter(&HSTRING::from(format!("n{j}")), node)?;
-                    }
-                }
-                Ok(e)
-            };
-            let const_total = self.slots.iter().filter(|s| **s == Slot::Separator).count() as f32 * sep + gap * (n as f32 - 1.0);
-            let mut total = format!("{const_total:.3}");
-            for j in 0..n {
-                if is_item(j) {
-                    total += &format!(" + {icon:.3}*n{j}.Scale.X");
-                }
-            }
-            let start = format!("({area:.3} - ({total}))/2");
-            let reach = self.m.reach.max(1.0);
-            let amp = self.m.max_scale - 1.0;
-            for i in 0..n {
-                let seps_before = (0..i).filter(|j| !is_item(*j)).count() as f32;
-                let mut prefix = format!("{:.3}", seps_before * sep + gap * i as f32);
-                for j in 0..i {
-                    if is_item(j) {
-                        prefix += &format!(" + {icon:.3}*n{j}.Scale.X");
-                    }
-                }
-                let (w_i, base_w) = if is_item(i) { (format!("{icon:.3}*n{i}.Scale.X"), icon) } else { (format!("{sep:.3}"), sep) };
-                let box_x = format!("({start} + ({prefix}))");
-                let left = make(&format!("{box_x} + ({w_i})/2 - {:.3}", base_w / 2.0))?;
-                nodes[i].StartAnimation(&HSTRING::from("Offset.X"), &left)?;
-                if is_item(i) {
-                    let c = rest.cells[i].x + rest.cells[i].w / 2.0;
-                    let scale = make(&format!(
-                        "1 + {amp:.4}*p.k*0.5*(1 + Cos(3.14159265*Clamp(Abs(p.cx - {c:.3})/{reach:.3}, 0, 1)))"
-                    ))?;
-                    nodes[i].StartAnimation(&HSTRING::from("Scale.X"), &scale)?;
-                    nodes[i].StartAnimation(&HSTRING::from("Scale.Y"), &scale)?;
-                }
-                if let Some(dot) = &self.views[i].dot {
-                    let half = dot.Size()?.X / 2.0;
-                    let dx = make(&format!("{box_x} + ({w_i})/2 - {half:.3}"))?;
-                    let d: CompositionObject = dot.cast()?;
-                    d.StartAnimation(&HSTRING::from("Offset.X"), &dx)?;
-                }
-            }
-            let card_w = format!("({total}) + {:.3}", 2.0 * self.pad_side);
-            self.panel.bind_x_width(&make, &format!("({area:.3} - ({card_w}))/2"), &card_w)?;
-            Ok(())
-        })();
-        match r {
-            Ok(()) => self.exprs_ok = true,
-            Err(e) => log::line("DOCK", &format!("ekspresi magnifikasi gagal, memakai jalur animasi per ikon: {e}")),
-        }
-    }
-
-    fn set_influence(&mut self, on: bool) {
-        if self.k_on == on {
-            return;
-        }
-        self.k_on = on;
-        if let Ok(v) = f32_ref(if on { 1.0 } else { 0.0 }) {
-            if self.k_anim.SetFinalValue(&v).is_ok() {
-                let o: Result<CompositionObject, _> = self.props.cast();
-                if let Ok(o) = o {
-                    let _ = o.StartAnimation(&HSTRING::from("k"), &self.k_anim);
-                }
-            }
-        }
-    }
-
-    fn apply(&mut self, cursor: Option<f32>, animate: bool) {
-        let l = layout(&self.slots, cursor, self.win.0 as f32, &self.m);
-        let card_w = l.total + 2.0 * self.pad_side;
-        let cx = (self.win.0 as f32 - card_w) / 2.0;
-        let card = (cx, self.card_y, card_w, self.card_h);
-        let moved = |a: f32, b: f32| (a - b).abs() >= 0.5;
-        if moved(card.0, self.last_card.0) || moved(card.2, self.last_card.2) || moved(card.1, self.last_card.1) || moved(card.3, self.last_card.3) {
-            let _ = self.panel.set_rect(card.0, card.1, card.2, card.3);
+        let mag = magnify(
+            &self.slots,
+            &self.base_layout,
+            self.pad_side,
+            self.cursor_x,
+            self.amount.value,
+            &self.m,
+        );
+        let at_rest = self.amount.value == 0.0 && self.amount.is_settled() && self.dragging.is_none();
+        let fit = |v: f32| if at_rest { v.round() } else { v };
+        let card = (
+            fit(mag.left),
+            self.card_y,
+            fit((mag.right - mag.left).max(2.0 * self.pad_side)),
+            self.card_h,
+        );
+        if (card.0 - self.last_card.0).abs() >= 0.05
+            || (card.2 - self.last_card.2).abs() >= 0.05
+            || (card.1 - self.last_card.1).abs() >= 0.05
+            || (card.3 - self.last_card.3).abs() >= 0.05
+        {
+            let _ = self.panel.set_rect_fast(card.0, card.1, card.2, card.3);
             self.last_card = card;
         }
-        for (i, (v, c)) in self.views.iter().zip(l.cells.iter()).enumerate() {
+        for (i, (v, c)) in self.views.iter().zip(mag.cells.iter()).enumerate() {
             if self.dragging == Some(i) {
                 continue;
             }
-            let _ = v.place(c.x, c.w, c.scale, self.icon_y, self.dot_y, animate);
+            let _ = v.place_direct(c.x, c.w, c.scale, self.icon_y, self.dot_y, at_rest);
         }
-        self.layout = l;
-        self.last_apply = Instant::now();
+        self.layout = Layout {
+            total: (mag.right - mag.left - 2.0 * self.pad_side).max(0.0),
+            cells: mag.cells,
+        };
     }
 
     fn make_trash_surface(&mut self) {
@@ -1183,7 +1168,9 @@ impl Dock {
         self.apply_metrics();
         let (themed, dark) = (crate::prefs::look(crate::prefs::Role::Dock), crate::prefs::look(crate::prefs::Role::Dark));
         let base = GlassParams::dark((10.0, 10.0), 22.0 * self.dpi);
-        let _ = self.panel.set_params(crate::prefs::apply(base, &themed));
+        let mut dock_p = crate::prefs::apply(base, &themed);
+        dock_p.liquify = false;
+        let _ = self.panel.set_params(dock_p);
         let _ = self.panel.set_radius(22.0 * self.dpi * crate::prefs::round(crate::prefs::Role::Dock));
         let pd = crate::prefs::apply(base, &dark);
         if let Some(t) = self.tooltip.as_mut() {
@@ -1300,7 +1287,7 @@ impl Dock {
     }
 
     fn entry_at(&self, x: f32) -> Option<(usize, Entry)> {
-        let i = hit(&self.slots, &self.layout, x, &self.m)?;
+        let i = hit_magnified(&self.slots, &self.layout.cells, x, self.m.gap)?;
         Some((i, *self.entries.get(i)?))
     }
 
@@ -1316,6 +1303,16 @@ impl Dock {
         if self.grace {
             self.grace = false;
             kill(self.hwnd, TIMER_GRACE);
+        }
+        let moved = self.cursor.map_or(true, |c| (c - x).abs() >= 0.25);
+        self.cursor = Some(x);
+        self.cursor_x = x;
+        let entering = (self.amount.target - 1.0).abs() > 1e-4;
+        if entering {
+            self.set_magnify_target(1.0);
+        }
+        if moved || entering {
+            self.step_and_render();
         }
         let slot = self.entry_at(x).map(|(i, _)| i);
         if slot != self.hover {
@@ -1338,18 +1335,6 @@ impl Dock {
                 }
             }
         }
-        if self.cursor.is_some_and(|c| (c - x).abs() < 0.5) || (!self.exprs_ok && self.last_apply.elapsed() < Duration::from_millis(10)) {
-            return;
-        }
-        self.cursor = Some(x);
-        if self.exprs_ok {
-            self.layout = layout(&self.slots, Some(x), self.win.0 as f32, &self.m);
-            let _ = self.props.InsertScalar(&HSTRING::from("cx"), x);
-            self.set_influence(true);
-            self.last_apply = Instant::now();
-        } else {
-            self.apply(Some(x), true);
-        }
         self.update_visibility();
     }
 
@@ -1368,12 +1353,8 @@ impl Dock {
         if self.preview.as_ref().is_some_and(|p| p.is_visible()) {
             timer(self.hwnd, TIMER_PCLOSE, 200);
         }
-        if self.exprs_ok {
-            self.set_influence(false);
-            self.layout = layout(&self.slots, None, self.win.0 as f32, &self.m);
-        } else {
-            self.apply(None, true);
-        }
+        self.set_magnify_target(0.0);
+        self.step_and_render();
         timer(self.hwnd, TIMER_REGION, 450);
         self.start_grace();
         self.update_visibility();
@@ -1423,7 +1404,9 @@ impl Dock {
             self.dragging = Some(p.slot);
             self.hide_popups();
             self.cursor = None;
-            self.apply(None, false);
+            self.amount = Spring::new(0.0, HOVER_OMEGA);
+            self.stop_frame_timer();
+            self.render_frame();
         }
         if let Some(v) = self.dragging.and_then(|s| self.views.get(s)) {
             let _ = v.drag_to(x - self.m.icon / 2.0, self.icon_y - 14.0 * self.dpi);
@@ -1508,7 +1491,11 @@ impl Dock {
         log::line("DOCK", &format!("drag selesai dari={from} atas={dropped_above} berubah={changed}"));
         self.signature.clear();
         self.refresh_windows();
-        self.apply(self.cursor, false);
+        if let Some(cx) = self.cursor {
+            self.cursor_x = cx;
+            self.set_magnify_target(1.0);
+        }
+        self.step_and_render();
     }
 
     fn on_click(&mut self, x: f32) {
@@ -1523,9 +1510,7 @@ impl Dock {
         match entry {
             Entry::Start => {
                 if crate::prefs::get().start_menu {
-                    if self.exprs_ok {
-                        self.set_influence(false);
-                    }
+                    self.set_magnify_target(0.0);
                     if self.start_open_at_press {
                         crate::startmenu::close();
                     } else {
@@ -1536,9 +1521,7 @@ impl Dock {
                 }
             }
             Entry::Launchpad => {
-                if self.exprs_ok {
-                    self.set_influence(false);
-                }
+                self.set_magnify_target(0.0);
                 if self.apps_open_at_press {
                     crate::launchpad::close();
                 } else {
@@ -1985,6 +1968,10 @@ impl Dock {
     }
 
     fn on_timer(&mut self, id: usize) {
+        if id == TIMER_FRAME {
+            self.step_and_render();
+            return;
+        }
         kill(self.hwnd, id);
         match id {
             TIMER_WINDOWS => self.refresh_windows(),
@@ -2166,8 +2153,9 @@ unsafe extern "system" fn proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> 
             with_dock(hwnd, |d| {
                 if d.dragging.take().is_some() {
                     d.press = None;
-                    d.apply(None, false);
-                    d.bind_expressions();
+                    d.amount = Spring::new(0.0, HOVER_OMEGA);
+                    d.stop_frame_timer();
+                    d.render_frame();
                 }
             });
             LRESULT(0)

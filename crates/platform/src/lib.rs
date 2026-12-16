@@ -1,4 +1,5 @@
 pub mod agenda;
+pub mod ai_usage;
 pub mod apps;
 pub mod audio;
 pub mod bt;

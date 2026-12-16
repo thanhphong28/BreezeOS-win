@@ -35,6 +35,8 @@ pub enum Action {
     TodoAdd,
     TodoClear,
     TodoField,
+    TokensRefresh,
+    TokensSettings,
     NextTab,
 }
 
@@ -112,6 +114,9 @@ pub struct Data<'a> {
     pub quick: Option<QuickView>,
     pub qr: Option<QrView<'a>>,
     pub meeting: Option<MeetingView>,
+    pub tokens: Vec<nacre_core::ai_usage::AccountReading>,
+    pub tokens_refreshing: bool,
+    pub now_epoch: i64,
 }
 
 pub struct QuickView {
@@ -271,6 +276,7 @@ fn tab_accent(t: Tab, d: &Data) -> [u8; 3] {
         Tab::Shelf => ORANGE,
         Tab::Timer => d.focus.rgb(),
         Tab::Todo => GREEN,
+        Tab::Tokens => [66, 133, 244],
     }
 }
 
@@ -291,6 +297,8 @@ fn tab_title(t: Tab) -> (&'static str, &'static str) {
         (Tab::Timer, nacre_core::i18n::Lang::Vi) => ("Phiên", "Tập trung"),
         (Tab::Todo, nacre_core::i18n::Lang::En) => ("Task", "List"),
         (Tab::Todo, nacre_core::i18n::Lang::Vi) => ("Danh sách", "Công việc"),
+        (Tab::Tokens, nacre_core::i18n::Lang::En) => ("AI", "Tokens"),
+        (Tab::Tokens, nacre_core::i18n::Lang::Vi) => ("AI", "Token"),
     }
 }
 
@@ -378,6 +386,7 @@ pub fn draw(p: &mut Painter, c: &ContainerVisual, look: Look, f: Frame, d: &Data
                 Tab::Shelf => shelf_tab(p, c, inner, d, regions),
                 Tab::Timer => timer(p, c, inner, d, regions),
                 Tab::Todo => todo_tab(p, c, inner, d, regions),
+                Tab::Tokens => tokens_tab(p, c, inner, d, regions),
             }
             next_button(p, c, f, tab_accent(tab, d), regions);
         }
@@ -1603,5 +1612,139 @@ fn calendar_card(p: &mut Painter, c: &ContainerVisual, x: f32, y: f32, w: f32, h
         let maxw = w - p.px(44.0);
         let shown = p.fit(&line, 11.5, 500, maxw);
         p.text(c, &shown, x + p.px(34.0), ly, 11.5, 500, WHITE, 0.75, Anchor::Left, maxw + p.px(4.0));
+    }
+}
+
+fn quota_color(pct: u8) -> [u8; 3] {
+    if pct >= 85 {
+        [255, 69, 58]
+    } else if pct >= 60 {
+        ORANGE
+    } else {
+        GREEN
+    }
+}
+
+fn tokens_tab(p: &mut Painter, c: &ContainerVisual, f: Frame, d: &Data, regions: &mut Vec<Region>) {
+    use nacre_core::ai_usage::UsageState;
+    use nacre_core::notch::state::{TOKEN_MAX_ROWS, TOKEN_ROW};
+
+    let pad = p.px(14.0);
+    let top = p.px(48.0);
+    let bottom = f.h - p.px(22.0);
+    let h = (bottom - top).max(p.px(100.0));
+    let (x, w) = (f.x0 + pad, f.w - 2.0 * pad);
+    card(p, c, x, top, w, h);
+
+    // Top bar inside card: active count + Refresh & Manage pills
+    let bar_y = top + p.px(8.0);
+    let btn_h = p.px(20.0);
+    let sub_label = if d.tokens.is_empty() {
+        localized("No AI accounts enabled", "Chưa bật tài khoản AI nào").to_string()
+    } else {
+        let n = d.tokens.len();
+        match crate::prefs::get().lang {
+            nacre_core::i18n::Lang::En => format!("{n} active"),
+            nacre_core::i18n::Lang::Vi => format!("{n} đang bật"),
+        }
+    };
+    let th = p.px(10.5) * 1.3;
+    p.text(c, &sub_label, x + p.px(14.0), bar_y + (btn_h - th) / 2.0, 10.5, 600, WHITE, 0.55, Anchor::Left, w * 0.45);
+
+    // Right-aligned Manage button & Refresh button
+    let manage_lbl = localized("Manage", "Quản lý");
+    let mw = p.measure(manage_lbl, 10.5, 600) + p.px(16.0);
+    let mx = x + w - p.px(10.0) - mw;
+    let n0 = kids(c);
+    p.rect(c, mx, bar_y, mw, btn_h, btn_h / 2.0, white(24));
+    p.text(c, manage_lbl, mx + mw / 2.0, bar_y + (btn_h - th) / 2.0, 10.5, 600, WHITE, 0.88, Anchor::Center, mw);
+    regions.push(Region { x: mx - p.px(2.0), y: bar_y - p.px(3.0), w: mw + p.px(4.0), h: btn_h + p.px(6.0), action: Action::TokensSettings, vis: group_since(c, n0) });
+
+    let ref_lbl = if d.tokens_refreshing {
+        localized("Updating…", "Đang tải…")
+    } else {
+        localized("↻ Refresh", "↻ Làm mới")
+    };
+    let rw = p.measure(ref_lbl, 10.5, 600) + p.px(16.0);
+    let rx = mx - p.px(6.0) - rw;
+    let n1 = kids(c);
+    p.rect(c, rx, bar_y, rw, btn_h, btn_h / 2.0, rgb([66, 133, 244], if d.tokens_refreshing { 36 } else { 58 }));
+    p.text(c, ref_lbl, rx + rw / 2.0, bar_y + (btn_h - th) / 2.0, 10.5, 600, WHITE, if d.tokens_refreshing { 0.65 } else { 0.95 }, Anchor::Center, rw);
+    regions.push(Region { x: rx - p.px(2.0), y: bar_y - p.px(3.0), w: rw + p.px(4.0), h: btn_h + p.px(6.0), action: Action::TokensRefresh, vis: group_since(c, n1) });
+
+    if d.tokens.is_empty() {
+        let cy = top + p.px(32.0) + (h - p.px(32.0)) / 2.0;
+        p.text(
+            c,
+            localized("Enable AI accounts or add multiple AGY accounts in Settings.", "Bật AI hoặc thêm nhiều tài khoản AGY trong Cài đặt."),
+            x + w / 2.0,
+            cy - p.px(8.0),
+            12.0,
+            500,
+            WHITE,
+            0.55,
+            Anchor::Center,
+            w - p.px(28.0),
+        );
+        return;
+    }
+
+    let row_h = p.px(TOKEN_ROW);
+    let mut y = top + p.px(32.0);
+    let max_rows = TOKEN_MAX_ROWS as usize;
+    for (idx, r) in d.tokens.iter().take(max_rows).enumerate() {
+        if idx > 0 {
+            p.rect(c, x + p.px(14.0), y, w - p.px(28.0), 1.0, 0.0, white(16));
+        }
+        let cy = y + row_h / 2.0;
+        let dot = p.px(8.0);
+        let accent = r.provider.accent();
+        p.rect(c, x + p.px(14.0), cy - dot / 2.0, dot, dot, dot / 2.0, rgb(accent, 255));
+
+        let name_x = x + p.px(28.0);
+        let name_max = p.px(158.0);
+        let shown = p.fit(&r.label, 12.5, 600, name_max);
+        let nh = p.px(12.5) * 1.3;
+        p.text(c, &shown, name_x, cy - nh / 2.0, 12.5, 600, WHITE, 0.96, Anchor::Left, name_max + p.px(4.0));
+
+        let right_edge = x + w - p.px(14.0);
+        if !r.windows.is_empty() {
+            let shown_wins = r.windows.len().min(2);
+            let slot_w = p.px(148.0);
+            let slot_gap = p.px(10.0);
+            let total_w = shown_wins as f32 * slot_w + (shown_wins.saturating_sub(1) as f32) * slot_gap;
+            let mut wx = right_edge - total_w;
+            for win in r.windows.iter().take(shown_wins) {
+                let pct = win.used_percent.min(100);
+                let col = quota_color(pct);
+                let title = win.title();
+                let mut left_txt = format!("{title} · {pct}%");
+                if let Some(cd) = win.reset_countdown(d.now_epoch) {
+                    left_txt = format!("{title} {pct}% · {cd}");
+                }
+                let fitted = p.fit(&left_txt, 10.5, 600, slot_w);
+                p.text(c, &fitted, wx, y + p.px(7.0), 10.5, 600, WHITE, if r.state == UsageState::Unavailable { 0.55 } else { 0.9 }, Anchor::Left, slot_w + p.px(2.0));
+
+                let bar_y = y + p.px(25.0);
+                let bar_h = p.px(6.0);
+                p.rect(c, wx, bar_y, slot_w, bar_h, bar_h / 2.0, white(26));
+                let fill_w = (slot_w * (pct as f32 / 100.0)).max(if pct > 0 { bar_h } else { 0.0 });
+                if fill_w > 0.5 {
+                    p.rect(c, wx, bar_y, fill_w, bar_h, bar_h / 2.0, rgb(col, if r.state == UsageState::Unavailable { 145 } else { 255 }));
+                }
+                wx += slot_w + slot_gap;
+            }
+        } else {
+            let (badge, bg, fg_op) = match r.state {
+                UsageState::Loading => (localized("Loading…", "Đang tải…"), white(22), 0.65),
+                UsageState::SignIn => (localized("Sign in required", "Cần đăng nhập"), rgb(ORANGE, 48), 0.95),
+                UsageState::Unavailable | UsageState::Ready => (localized("Unavailable", "Không khả dụng"), white(18), 0.55),
+            };
+            let bw = p.measure(badge, 10.5, 600) + p.px(18.0);
+            let bh = p.px(20.0);
+            p.rect(c, right_edge - bw, cy - bh / 2.0, bw, bh, bh / 2.0, bg);
+            p.text(c, badge, right_edge - bw / 2.0, cy - th / 2.0, 10.5, 600, WHITE, fg_op, Anchor::Center, bw);
+        }
+        y += row_h;
     }
 }

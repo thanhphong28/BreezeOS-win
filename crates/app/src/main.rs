@@ -1,5 +1,6 @@
 #![windows_subsystem = "windows"]
 
+mod ai_tokens;
 mod controlcenter;
 mod dock;
 mod fx;

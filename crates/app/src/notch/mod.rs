@@ -88,6 +88,8 @@ const WM_TODO_EDIT: u32 = WM_APP + 28;
 const WM_PILLS: u32 = WM_APP + 26;
 const WM_TASKS: u32 = WM_APP + 27;
 const STRIP_DRAG: u32 = WM_APP + 29;
+const WM_AI_TOKENS: u32 = WM_APP + 30;
+const T_AI_TOKENS: usize = 29;
 const WM_DEVICECHANGE_MSG: u32 = 0x0219;
 const WM_MOUSEHWHEEL_MSG: u32 = 0x020E;
 const SEND_IDLE: std::time::Duration = std::time::Duration::from_secs(15 * 60);
@@ -271,6 +273,22 @@ pub fn tasks_changed() {
     let h = NOTCH_HWND.load(Ordering::Relaxed);
     if h != 0 {
         post(h, WM_TASKS);
+    }
+}
+
+pub fn tokens_changed() {
+    let list: Vec<isize> = NOTCHES.lock().map(|g| g.clone()).unwrap_or_default();
+    if list.is_empty() {
+        let h = NOTCH_HWND.load(Ordering::Relaxed);
+        if h != 0 {
+            post(h, WM_AI_TOKENS);
+        }
+        return;
+    }
+    for h in list {
+        if h != 0 {
+            post(h, WM_AI_TOKENS);
+        }
     }
 }
 
@@ -1272,6 +1290,8 @@ impl Notch {
         let mut look = state::look(self.mode, state::activity(&self.live()));
         if self.mode == Mode::Open(Tab::Todo) {
             look.rows = crate::tasks::with(|l| l.tasks.len()).min(state::TODO_MAX_ROWS as usize) as u8 + u8::from(self.todo_edit.is_some());
+        } else if self.mode == Mode::Open(Tab::Tokens) {
+            look.rows = crate::ai_tokens::enabled_count().min(state::TOKEN_MAX_ROWS as usize) as u8;
         }
         if look != self.look || self.first {
             self.transition(look);
@@ -1415,6 +1435,12 @@ impl Notch {
         if self.mode == Mode::Open(Tab::Timer) {
             self.ensure_events();
         }
+        if self.mode == Mode::Open(Tab::Tokens) {
+            crate::ai_tokens::refresh_if_stale(std::time::Duration::from_secs(60));
+            timer(self.hwnd, T_AI_TOKENS, 60_000);
+        } else {
+            kill(self.hwnd, T_AI_TOKENS);
+        }
         if self.has_media && self.art.is_none() {
             self.ensure_app_icon();
         }
@@ -1497,6 +1523,9 @@ impl Notch {
             quick: self.quick.as_ref().map(|q| views::QuickView { count: q.paths.len(), images: q.paths.iter().filter(|p| nacre_core::quick::is_image(p)).count(), busy: q.busy, status: q.status.clone() }),
             qr: self.qr_card.as_ref().map(|(t, s, px)| views::QrView { surface: s.as_ref(), px: *px, text: t.clone() }),
             meeting: self.meeting.as_ref().map(|(s, w)| views::MeetingView { title: s.title.clone(), when: *w, link: s.link.is_some(), mic: self.privacy.0, cam: self.privacy.1 }),
+            tokens: if self.mode == Mode::Open(Tab::Tokens) { crate::ai_tokens::readings() } else { Vec::new() },
+            tokens_refreshing: crate::ai_tokens::is_refreshing(),
+            now_epoch: nacre_platform::ai_usage::now_epoch(),
         };
         views::draw(&mut self.paint, &c, self.look, f, &d, &mut self.regions, &mut self.live_vis);
         if let Some(r) = self.hover_act.and_then(|a| self.regions.iter().find(|r| r.action == a)) {
@@ -2229,7 +2258,18 @@ impl Notch {
                 self.refresh();
             }
             Action::Tab(t) => self.dispatch(Event::SelectTab(t)),
-            Action::Settings => crate::settings_win::open(&self.paint.comp),
+            Action::Settings => {
+                if self.mode == Mode::Open(Tab::Tokens) {
+                    crate::settings_win::open_tab(&self.paint.comp, 11);
+                } else {
+                    crate::settings_win::open(&self.paint.comp);
+                }
+            }
+            Action::TokensRefresh => {
+                crate::ai_tokens::refresh_now();
+                self.render();
+            }
+            Action::TokensSettings => crate::settings_win::open_tab(&self.paint.comp, 11),
             Action::TimerToggle => {
                 if self.timer.phase == Phase::Running {
                     self.timer.pause(now);
@@ -3085,6 +3125,12 @@ impl Notch {
             }
             T_PILL => self.sync_pills(),
             T_TODO => self.schedule_tasks(),
+            T_AI_TOKENS => {
+                if self.mode == Mode::Open(Tab::Tokens) {
+                    crate::ai_tokens::refresh_now();
+                    timer(self.hwnd, T_AI_TOKENS, 60_000);
+                }
+            }
             T_MASCOT_NEXT => self.wake_mascot(false),
             T_MASCOT_END => self.end_mascot(),
             T_MASCOT_GAZE => self.update_mascot_gaze(),
@@ -3341,6 +3387,15 @@ unsafe extern "system" fn proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> 
             with(hwnd, |d| {
                 d.schedule_tasks();
                 if d.mode == Mode::Open(Tab::Todo) {
+                    d.refresh();
+                }
+            });
+            LRESULT(0)
+        }
+        WM_AI_TOKENS => {
+            let _ = crate::ai_tokens::drain_results();
+            with(hwnd, |d| {
+                if d.mode == Mode::Open(Tab::Tokens) {
                     d.refresh();
                 }
             });
