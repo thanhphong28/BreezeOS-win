@@ -1,18 +1,18 @@
 {
   "assets": [
     {
-      "name": "BreezeOS-Setup-1.3.4.exe",
-      "digest": "sha256:c77f1f0799f3865f7fda18b6dcd259b649a89407503185327e6d7206014f4cd0",
-      "browser_download_url": "https://github.com/thanhphong28/BreezeOS-win/releases/download/v1.3.4/BreezeOS-Setup-1.3.4.exe"
+      "digest": "sha256:c700ce82f80e7c9dee89d0278d82250bf1b417d139d8399b03d3b75ee1dbdf0f",
+      "name": "BreezeOS-Setup-1.3.5.exe",
+      "browser_download_url": "https://github.com/thanhphong28/BreezeOS-win/releases/download/v1.3.5/BreezeOS-Setup-1.3.5.exe"
     },
     {
-      "name": "BreezeOS-1.3.4-win-x64.zip",
-      "digest": "sha256:cc3318bf9e677e84c467b04434838d115ebfa2a437b8fe0c73c783ca9981e850",
-      "browser_download_url": "https://github.com/thanhphong28/BreezeOS-win/releases/download/v1.3.4/BreezeOS-1.3.4-win-x64.zip"
+      "digest": "sha256:7dddfee6a809030ce539cf4ea836e5e41c2c552a67e93d8c686b465764ee59b7",
+      "name": "BreezeOS-1.3.5-win-x64.zip",
+      "browser_download_url": "https://github.com/thanhphong28/BreezeOS-win/releases/download/v1.3.5/BreezeOS-1.3.5-win-x64.zip"
     }
   ],
-  "draft": false,
-  "tag_name": "v1.3.4",
+  "tag_name": "v1.3.5",
   "prerelease": false,
-  "html_url": "https://github.com/thanhphong28/BreezeOS-win/releases/tag/v1.3.4"
+  "draft": false,
+  "html_url": "https://github.com/thanhphong28/BreezeOS-win/releases/tag/v1.3.5"
 }
