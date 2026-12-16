@@ -239,6 +239,7 @@ enum RowDef {
     Slider(&'static str, u8, u8),
     Pick(&'static str, String, Action),
     Swatches(&'static str, usize),
+    TintSwatches(&'static str, usize),
     Thumbs(&'static str, Vec<(&'static str, Thumb, Action)>, usize),
     Radios(Vec<(&'static str, Action)>, usize),
     Text(&'static str, String, String, u8),
@@ -268,7 +269,7 @@ const ACCENT_NAMES: [&str; 9] = ["Multicolor", "Blue", "Purple", "Pink", "Red", 
 
 fn row_label(r: &RowDef) -> &'static str {
     match r {
-        RowDef::Toggle(l, ..) | RowDef::Seg(l, ..) | RowDef::Slider(l, ..) | RowDef::Pick(l, ..) | RowDef::Swatches(l, ..) | RowDef::Thumbs(l, ..) | RowDef::Text(l, ..) | RowDef::Order(l, ..) | RowDef::Shortcut(l, ..) => l,
+        RowDef::Toggle(l, ..) | RowDef::Seg(l, ..) | RowDef::Slider(l, ..) | RowDef::Pick(l, ..) | RowDef::Swatches(l, ..) | RowDef::TintSwatches(l, ..) | RowDef::Thumbs(l, ..) | RowDef::Text(l, ..) | RowDef::Order(l, ..) | RowDef::Shortcut(l, ..) => l,
         RowDef::Radios(..) | RowDef::Theme(..) | RowDef::AiAccount { .. } => "",
     }
 }
@@ -648,7 +649,7 @@ impl Win {
             RowDef::Slider(..) => 50.0,
             RowDef::Thumbs(..) => 96.0,
             RowDef::Radios(..) => 34.0,
-            RowDef::Swatches(..) => 58.0,
+            RowDef::Swatches(..) | RowDef::TintSwatches(..) => 58.0,
             _ => 44.0,
         }
     }
@@ -761,6 +762,24 @@ impl Win {
                         }
                         let v = if i == 0 { nacre_core::settings::ACCENT_MULTI } else if i > nacre_core::settings::ACCENTS.len() { ACCENT_KEEP } else { (i - 1) as u8 };
                         self.region(sx - 2.0 * d, y, dia + 4.0 * d, rh, Action::Accent(v));
+                        sx += dia + gap;
+                    }
+                }
+                RowDef::TintSwatches(label, sel) => {
+                    const TINT_NAMES: [&str; 7] = ["Blue", "Purple", "Pink", "Orange", "Green", "Cyan", "Red"];
+                    self.text(c, label, lx, y + 13.0 * d, 13.5, 400, look.fg, 0.95, 0);
+                    let (dia, gap) = (19.0 * d, 10.0 * d);
+                    let n = nacre_core::iconplate::TINTS.len();
+                    let total_w = n as f32 * (dia + gap) - gap;
+                    let mut sx = rx - total_w;
+                    let cy = y + 12.0 * d;
+                    for (i, &rgb) in nacre_core::iconplate::TINTS.iter().enumerate() {
+                        self.rect(c, sx, cy, dia, dia, dia / 2.0, col(rgb, 255));
+                        if i == *sel {
+                            self.rect(c, sx + dia * 0.32, cy + dia * 0.32, dia * 0.36, dia * 0.36, dia * 0.18, Color { A: 255, R: 255, G: 255, B: 255 });
+                            self.text(c, prefs::tr(TINT_NAMES.get(i).copied().unwrap_or("Blue")), sx + dia / 2.0, cy + dia + 5.0 * d, 10.5, 500, look.fg, 0.7, 1);
+                        }
+                        self.region(sx - 2.0 * d, y, dia + 4.0 * d, rh, Action::IconTint(i as u8));
                         sx += dia + gap;
                     }
                 }
@@ -1312,11 +1331,7 @@ impl Win {
                     theme.push(RowDef::Radios(vec![(prefs::tr("Light"), Action::IconVariant(1)), (prefs::tr("Dark"), Action::IconVariant(2)), (prefs::tr("Automatic"), Action::IconVariant(0))], v));
                 }
                 if s.icon_style == IconStyle::Tinted {
-                    theme.push(RowDef::Seg(
-                        prefs::tr("Tint color"),
-                        vec![(prefs::tr("Blue"), Action::IconTint(0)), (prefs::tr("Purple"), Action::IconTint(1)), (prefs::tr("Pink"), Action::IconTint(2)), (prefs::tr("Orange"), Action::IconTint(3)), (prefs::tr("Green"), Action::IconTint(4))],
-                        s.icon_tint as usize,
-                    ));
+                    theme.push(RowDef::TintSwatches(prefs::tr("Tint color"), (s.icon_tint as usize).min(nacre_core::iconplate::TINTS.len() - 1)));
                 }
                 theme.push(RowDef::Toggle(prefs::tr("Icon pack (iconpack folder)"), s.icon_pack, Action::IconPack));
                 let scale_idx = match s.ui_scale {

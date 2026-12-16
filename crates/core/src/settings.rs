@@ -826,7 +826,7 @@ impl Settings {
                     }
                 }
                 "icon_variant" => s.icon_variant = v.parse::<i32>().map(|n| n.clamp(0, 2) as u8).unwrap_or(s.icon_variant),
-                "icon_tint" => s.icon_tint = v.parse::<i32>().map(|n| n.clamp(0, 4) as u8).unwrap_or(s.icon_tint),
+                "icon_tint" => s.icon_tint = v.parse::<i32>().map(|n| n.clamp(0, 6) as u8).unwrap_or(s.icon_tint),
                 "clipboard_history" => {
                     if let Some(b) = parse_bool(v) {
                         s.clipboard_history = b;

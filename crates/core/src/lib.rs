@@ -19,6 +19,7 @@ pub mod launchpad;
 pub mod logo;
 pub mod menubar;
 pub mod mission;
+pub mod muelle_tiles;
 pub mod netlist;
 pub mod notch;
 pub mod marker;

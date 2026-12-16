@@ -1,5 +1,4 @@
 pub const BODY: f32 = 0.86;
-const GLYPH: f32 = 0.60;
 const POWER: f32 = 5.0;
 
 fn alpha(b: &[u8], n: u32, x: u32, y: u32) -> u8 {
@@ -147,19 +146,86 @@ fn with_shadow(img: &[u8], n: u32) -> Vec<u8> {
     out
 }
 
-pub const TINTS: [[u8; 3]; 5] = [[10, 132, 255], [175, 82, 222], [255, 55, 95], [255, 149, 10], [48, 209, 88]];
+/// Muelle's vibrant macOS palette for Tinted icons (indices 0..=4 keep original BreezeOS hue order;
+/// 5 = Cyan, 6 = Red).
+pub const TINTS: [[u8; 3]; 7] = [
+    [0x0A, 0x84, 0xFF], // Blue
+    [0xBF, 0x5A, 0xF2], // Purple
+    [0xFF, 0x37, 0x5F], // Pink
+    [0xFF, 0x9F, 0x0A], // Orange
+    [0x30, 0xD1, 0x58], // Green
+    [0x40, 0xC8, 0xE0], // Cyan
+    [0xFF, 0x45, 0x3A], // Red
+];
+
+fn square_side(bgra: &[u8]) -> Option<u32> {
+    if bgra.len() < 16 || bgra.len() % 4 != 0 {
+        return None;
+    }
+    let px = bgra.len() / 4;
+    let n = (px as f64).sqrt().round() as usize;
+    (n * n == px && n >= 4).then_some(n as u32)
+}
+
+/// Single-pass Muelle icon compositor used by Dock, Start, Launchpad, Search, and Tray.
+/// Measures the raw icon once so Dark, Clear, Tinted, and Light squircle tiles never double-frame.
+pub fn render_icon(
+    bgra: &[u8],
+    n: u32,
+    plated: bool,
+    style: crate::settings::IconStyle,
+    tint_index: u8,
+    dark: bool,
+) -> Vec<u8> {
+    use crate::muelle_tiles::{compose, Style as TileStyle};
+    use crate::settings::IconStyle;
+    if n < 8 || bgra.len() < (n * n * 4) as usize {
+        return style_icon_v(bgra, style, tint_index, dark);
+    }
+    let tint = TINTS[(tint_index as usize).min(TINTS.len() - 1)];
+    match style {
+        IconStyle::Default => {
+            if plated {
+                compose(bgra, n, n, n, TileStyle::Light)
+            } else {
+                bgra.to_vec()
+            }
+        }
+        IconStyle::Dark if !dark => {
+            if plated {
+                compose(bgra, n, n, n, TileStyle::Light)
+            } else {
+                bgra.to_vec()
+            }
+        }
+        IconStyle::Dark => compose(bgra, n, n, n, TileStyle::Dark),
+        IconStyle::Clear => compose(bgra, n, n, n, TileStyle::Clear(dark)),
+        IconStyle::Tinted => compose(bgra, n, n, n, TileStyle::Tinted(tint)),
+    }
+}
 
 pub fn style_icon(bgra: &[u8], style: crate::settings::IconStyle, tint_index: u8) -> Vec<u8> {
     style_icon_v(bgra, style, tint_index, true)
 }
 
 pub fn style_icon_v(bgra: &[u8], style: crate::settings::IconStyle, tint_index: u8, dark: bool) -> Vec<u8> {
+    use crate::muelle_tiles::{compose, Style as TileStyle};
     use crate::settings::IconStyle;
-    let mut out = bgra.to_vec();
     if style == IconStyle::Default || (style == IconStyle::Dark && !dark) {
-        return out;
+        return bgra.to_vec();
     }
     let tint = TINTS[(tint_index as usize).min(TINTS.len() - 1)];
+    // Use Muelle's full OKLab/OKLCh tile compositor on square icons >= 16px (real app icons & previews).
+    if let Some(n) = square_side(bgra).filter(|&n| n >= 16) {
+        let ts = match style {
+            IconStyle::Dark => TileStyle::Dark,
+            IconStyle::Clear => TileStyle::Clear(dark),
+            IconStyle::Tinted => TileStyle::Tinted(tint),
+            IconStyle::Default => TileStyle::Light,
+        };
+        return compose(bgra, n, n, n, ts);
+    }
+    let mut out = bgra.to_vec();
     for px in out.chunks_exact_mut(4) {
         let a = px[3] as u32;
         if a == 0 {
@@ -207,34 +273,7 @@ pub fn plate(bgra: &[u8], n: u32) -> Vec<u8> {
     if n < 8 || bgra.len() < (n * n * 4) as usize {
         return bgra.to_vec();
     }
-    let mut canvas = vec![0u8; (n * n * 4) as usize];
-    if is_rounded_square(bgra, n) {
-        let m = (n as f32 * BODY).round() as u32;
-        let small = resample(bgra, n, m);
-        over(&mut canvas, n, &small, m, (n - m) / 2, (n - m) / 2);
-    } else {
-        let half = n as f32 * BODY / 2.0;
-        for y in 0..n {
-            let t = y as f32 / n as f32;
-            let v = (255.0 - 22.0 * t) as u32;
-            for x in 0..n {
-                let cov = squircle_cov(n, half, x, y);
-                if cov > 0.0 {
-                    let a = (cov * 255.0) as u32;
-                    let i = ((y * n + x) * 4) as usize;
-                    let p = (v * a / 255) as u8;
-                    canvas[i] = (((v + 3).min(255)) * a / 255) as u8;
-                    canvas[i + 1] = p;
-                    canvas[i + 2] = p;
-                    canvas[i + 3] = a as u8;
-                }
-            }
-        }
-        let m = (n as f32 * GLYPH).round() as u32;
-        let small = resample(bgra, n, m);
-        over(&mut canvas, n, &small, m, (n - m) / 2, (n - m) / 2);
-    }
-    with_shadow(&canvas, n)
+    crate::muelle_tiles::compose(bgra, n, n, n, crate::muelle_tiles::Style::Light)
 }
 
 pub fn free(bgra: &[u8], n: u32) -> Vec<u8> {
@@ -400,22 +439,66 @@ mod tests {
     #[test]
     fn free_shape_gets_white_plate_and_margin() {
         let n = 96u32;
-        let mut c = vec![0u8; (n * n * 4) as usize];
+        // Single-color red mark -> Muelle vivid red tile with a crisp white glyph.
+        let mut mono = vec![0u8; (n * n * 4) as usize];
         for y in 30..66 {
             for x in 30..66 {
                 let i = ((y * n + x) * 4) as usize;
-                c[i..i + 4].copy_from_slice(&[0, 0, 255, 255]);
+                mono[i..i + 4].copy_from_slice(&[0, 0, 255, 255]);
             }
         }
-        let p = plate(&c, n);
-        assert_eq!(p.len(), c.len());
-        assert_eq!(alpha(&p, n, 0, 0), 0);
+        let pm = plate(&mono, n);
+        assert_eq!(pm.len(), mono.len());
+        assert_eq!(alpha(&pm, n, 0, 0), 0);
         let mid = ((48 * n + 48) * 4) as usize;
-        assert!(p[mid + 2] > 200 && p[mid] < 60);
+        assert!(pm[mid] > 200 && pm[mid + 1] > 200 && pm[mid + 2] > 200, "white glyph on vivid tile: {:?}", &pm[mid..mid + 4]);
         let pl = ((48 * n + 14) * 4) as usize;
-        assert!(p[pl + 3] > 240 && p[pl + 1] > 220);
+        assert!(pm[pl + 3] > 240 && pm[pl + 2] > 170 && pm[pl] < 100, "vivid red tile: {:?}", &pm[pl..pl + 4]);
+        for px in pm.chunks_exact(4) {
+            assert!(px[0] <= px[3] && px[1] <= px[3] && px[2] <= px[3]);
+        }
+
+        // Multi-color mark -> Muelle clean white tile preserving glyph colors.
+        let mut multi = mono;
+        for y in 30..66 {
+            for x in 48..66 {
+                let i = ((y * n + x) * 4) as usize;
+                multi[i..i + 4].copy_from_slice(&[255, 60, 0, 255]);
+            }
+        }
+        let p = plate(&multi, n);
+        assert_eq!(alpha(&p, n, 0, 0), 0);
+        assert!(p[pl + 3] > 240 && p[pl] > 210 && p[pl + 1] > 210 && p[pl + 2] > 210, "white tile for multicolor mark: {:?}", &p[pl..pl + 4]);
         for px in p.chunks_exact(4) {
             assert!(px[0] <= px[3] && px[1] <= px[3] && px[2] <= px[3]);
+        }
+    }
+
+    #[test]
+    fn render_icon_supports_muelle_styles_and_extended_tints() {
+        use crate::settings::IconStyle;
+        let n = 64u32;
+        let mut src = vec![0u8; (n * n * 4) as usize];
+        for y in 16..48 {
+            for x in 16..48 {
+                let i = ((y * n + x) * 4) as usize;
+                src[i..i + 4].copy_from_slice(&[240, 120, 40, 255]);
+            }
+        }
+        for (style, tint, dark) in [
+            (IconStyle::Default, 0, false),
+            (IconStyle::Dark, 0, true),
+            (IconStyle::Clear, 0, false),
+            (IconStyle::Clear, 0, true),
+            (IconStyle::Tinted, 5, true), // Cyan
+            (IconStyle::Tinted, 6, true), // Red
+        ] {
+            let out = render_icon(&src, n, true, style, tint, dark);
+            assert_eq!(out.len(), src.len());
+            assert_eq!(alpha(&out, n, 0, 0), 0);
+            for px in out.chunks_exact(4) {
+                assert!(px[0] <= px[3] && px[1] <= px[3] && px[2] <= px[3]);
+            }
         }
     }
 

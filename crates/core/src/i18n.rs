@@ -81,6 +81,7 @@ const VI: &[(&str, &str)] = &[
     ("Windows Account", "Tài khoản Windows"),
     ("Multicolor", "Đa sắc"),
     ("Red", "Đỏ"),
+    ("Cyan", "Xanh lơ"),
     ("Yellow", "Vàng"),
     ("Graphite", "Xám than"),
     ("Documents", "Tài liệu"),

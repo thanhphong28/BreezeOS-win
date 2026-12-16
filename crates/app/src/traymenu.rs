@@ -197,16 +197,16 @@ impl TrayPop {
 
     fn drain(&mut self) -> bool {
         let mut any = false;
-        let plates = prefs::get().dock_plates;
         let p = prefs::get();
         let dark = prefs::icon_dark();
         while let Ok((exe, bmp)) = self.worker.results.try_recv() {
             let sf = bmp.and_then(|mut b| {
                 if !icons::is_themed(&exe) {
-                    if plates && b.w == b.h {
-                        b.bgra = nacre_core::iconplate::plate(&b.bgra, b.w);
-                    }
-                    b.bgra = nacre_core::iconplate::style_icon_v(&b.bgra, p.icon_style, p.icon_tint, dark);
+                    b.bgra = if b.w == b.h {
+                        nacre_core::iconplate::render_icon(&b.bgra, b.w, p.dock_plates, p.icon_style, p.icon_tint, dark)
+                    } else {
+                        nacre_core::iconplate::style_icon_v(&b.bgra, p.icon_style, p.icon_tint, dark)
+                    };
                 }
                 self.gfx.surface_from_bgra(b.w, b.h, &b.bgra).ok()
             });

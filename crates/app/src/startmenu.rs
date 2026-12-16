@@ -620,14 +620,15 @@ impl StartWin {
         if let Some(c) = self.icon_cache.get(&key) {
             return c.clone();
         }
-        let plates = prefs::get().dock_plates;
+        let p = prefs::get();
+        let dark = prefs::icon_dark();
         let s = icons::load(path, px).and_then(|mut b| {
             if !icons::is_themed(path) {
-                if plates && b.w == b.h {
-                    b.bgra = nacre_core::iconplate::plate(&b.bgra, b.w);
-                }
-                let p = prefs::get();
-                b.bgra = nacre_core::iconplate::style_icon_v(&b.bgra, p.icon_style, p.icon_tint, prefs::icon_dark());
+                b.bgra = if b.w == b.h {
+                    nacre_core::iconplate::render_icon(&b.bgra, b.w, p.dock_plates, p.icon_style, p.icon_tint, dark)
+                } else {
+                    nacre_core::iconplate::style_icon_v(&b.bgra, p.icon_style, p.icon_tint, dark)
+                };
             }
             self.gfx.surface_from_bgra(b.w, b.h, &b.bgra).ok()
         });

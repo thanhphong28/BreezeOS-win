@@ -637,10 +637,11 @@ impl FullApps {
         let p = prefs::get();
         let dark = prefs::icon_dark();
         if !icons::is_themed(path) {
-            if p.dock_plates && b.w == b.h {
-                b.bgra = nacre_core::iconplate::plate(&b.bgra, b.w);
-            }
-            b.bgra = nacre_core::iconplate::style_icon_v(&b.bgra, p.icon_style, p.icon_tint, dark);
+            b.bgra = if b.w == b.h {
+                nacre_core::iconplate::render_icon(&b.bgra, b.w, p.dock_plates, p.icon_style, p.icon_tint, dark)
+            } else {
+                nacre_core::iconplate::style_icon_v(&b.bgra, p.icon_style, p.icon_tint, dark)
+            };
         }
         self.gfx.surface_from_bgra(b.w, b.h, &b.bgra).ok()
     }

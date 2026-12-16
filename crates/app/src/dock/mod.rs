@@ -1093,12 +1093,17 @@ impl Dock {
     pub fn on_icons(&mut self) {
         while let Ok((path, bmp)) = self.worker.results.try_recv() {
             let Some(mut b) = bmp else { continue };
-            if crate::prefs::get().dock_plates && b.w == b.h && !icons::is_themed(&path) {
-                b.bgra = if path == TRASH_PATH || path == downloads_key() { nacre_core::iconplate::free(&b.bgra, b.w) } else { nacre_core::iconplate::plate(&b.bgra, b.w) };
-            }
             if !icons::is_themed(&path) {
                 let p = crate::prefs::get();
-                b.bgra = nacre_core::iconplate::style_icon_v(&b.bgra, p.icon_style, p.icon_tint, crate::prefs::icon_dark());
+                if (path == TRASH_PATH || path == downloads_key()) && p.icon_style == nacre_core::settings::IconStyle::Default {
+                    if p.dock_plates && b.w == b.h {
+                        b.bgra = nacre_core::iconplate::free(&b.bgra, b.w);
+                    }
+                } else if b.w == b.h {
+                    b.bgra = nacre_core::iconplate::render_icon(&b.bgra, b.w, p.dock_plates, p.icon_style, p.icon_tint, crate::prefs::icon_dark());
+                } else {
+                    b.bgra = nacre_core::iconplate::style_icon_v(&b.bgra, p.icon_style, p.icon_tint, crate::prefs::icon_dark());
+                }
             }
             match self.gfx.surface_from_bgra(b.w, b.h, &b.bgra) {
                 Ok(surface) => {
